@@ -23,6 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DEPT_LABEL, JOS_DEPTS, josDb, type JosDept } from "@/lib/jos";
 import { Copy, Eye, EyeOff, RefreshCw, UserPlus } from "lucide-react";
 
 type Factory = { id: string; code: string; name: string };
@@ -49,7 +51,16 @@ const EMPTY = {
   production_scope: "WATER" as ProductionScope,
 };
 
-export function CreateUserDialog() {
+// Each factory has its own users (2026-11-30). The Users tab passes the
+// factory it is showing (the default here) and the factories this admin may
+// create users in. A Jos account can be given its Jos departments here too.
+export function CreateUserDialog({
+  defaultFactoryId,
+  factories: allowed,
+}: {
+  defaultFactoryId?: string;
+  factories?: Factory[];
+} = {}) {
   const qc = useQueryClient();
   const { can } = usePermissions();
   const roles = useAllRoles();
@@ -76,15 +87,22 @@ export function CreateUserDialog() {
           a.code === "water" ? -1 : b.code === "water" ? 1 : a.name.localeCompare(b.name),
         ),
   });
-  // Nothing picked yet = Kubwa.
-  const factoryId = form.factory_id || factories.data?.[0]?.id || "";
+  const options = allowed ?? factories.data ?? [];
+  // Nothing picked yet = the factory the Users tab is showing, else Kubwa.
+  const factoryId =
+    (form.factory_id && options.some((f) => f.id === form.factory_id) && form.factory_id) ||
+    (defaultFactoryId && options.some((f) => f.id === defaultFactoryId) && defaultFactoryId) ||
+    options[0]?.id ||
+    "";
+  const isJos = options.find((f) => f.id === factoryId)?.code === "jos";
+  const [josDepts, setJosDepts] = useState<JosDept[]>([]);
 
   const set = <K extends keyof typeof EMPTY>(key: K, value: (typeof EMPTY)[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   const create = useMutation({
     mutationFn: async () => {
-      return await adminCreateUser({
+      const result = await adminCreateUser({
         data: {
           email: form.email.trim(),
           password: form.password,
@@ -97,9 +115,26 @@ export function CreateUserDialog() {
           production_scope: form.production_scope,
         },
       });
+      // Jos pages open by department (Jos › Settings); grant the ticked ones.
+      let josError: string | null = null;
+      if (result.ok && isJos) {
+        for (const d of josDepts) {
+          const { error } = await josDb.rpc("jos_set_dept_access", {
+            _user_id: result.id,
+            _department: d,
+            _granted: true,
+            _can_write: true,
+          });
+          if (error) josError = error.message;
+        }
+      }
+      return { result, josError };
     },
-    onSuccess: (result) => {
+    onSuccess: ({ result, josError }) => {
       if (!result.ok) return toast.error(result.error);
+      if (josError) toast.error(`Account created, but Jos access was not set: ${josError}`);
+      setJosDepts([]);
+      qc.invalidateQueries({ queryKey: ["jos-access-list"] });
 
       setLastCreated({ email: form.email.trim(), password: form.password });
       toast.success(`${form.full_name.trim()} can now sign in`);
@@ -242,7 +277,7 @@ export function CreateUserDialog() {
                   <SelectValue placeholder="Select a factory" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(factories.data ?? []).map((f) => (
+                  {options.map((f) => (
                     <SelectItem key={f.id} value={f.id}>
                       {f.name}
                     </SelectItem>
@@ -253,6 +288,30 @@ export function CreateUserDialog() {
                 The account works in this factory and opens in it.
               </p>
             </div>
+
+            {isJos && (
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Jos departments</Label>
+                <div className="flex flex-wrap gap-4">
+                  {JOS_DEPTS.map((d) => (
+                    <label key={d} className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={josDepts.includes(d)}
+                        onCheckedChange={(v) =>
+                          setJosDepts((cur) =>
+                            v === true ? [...cur, d] : cur.filter((x) => x !== d),
+                          )
+                        }
+                      />
+                      {DEPT_LABEL[d]}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  The Jos pages this account opens. Change later on Jos › Settings.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="cu-department">Department</Label>

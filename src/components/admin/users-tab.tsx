@@ -1,6 +1,11 @@
 import { supabase } from "@/integrations/supabase/client";
 import { useState } from "react";
-import { useAccountsAdmin, type Account } from "@/lib/use-accounts-admin";
+import {
+  OPERATING_FACTORY_CODES,
+  useAccountsAdmin,
+  useAdminFactories,
+  type Account,
+} from "@/lib/use-accounts-admin";
 import { useAllRoles, usePermissions, type Role } from "@/lib/permissions";
 import { adminUpdateUser } from "@/lib/admin-users";
 import { useMutation } from "@tanstack/react-query";
@@ -52,13 +57,13 @@ const statusVariant = (status: string): "default" | "secondary" | "outline" | "d
   return "destructive";
 };
 
-// Kubwa (code "water") first, then Lugbe.
+// The operating factories (Kubwa "water", Lugbe, Jos), Kubwa first.
 type FactoryOption = { id: string; code: string; name: string };
 const sortFactories = (list: FactoryOption[]) =>
   list
-    .slice()
-    .sort((a, b) =>
-      a.code === "water" ? -1 : b.code === "water" ? 1 : a.name.localeCompare(b.name),
+    .filter((f) => OPERATING_FACTORY_CODES.includes(f.code))
+    .sort(
+      (a, b) => OPERATING_FACTORY_CODES.indexOf(a.code) - OPERATING_FACTORY_CODES.indexOf(b.code),
     );
 
 const PASSWORD_ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%";
@@ -87,23 +92,43 @@ export function UsersTab() {
     return v ? new Date(v).toLocaleString() : "Never";
   };
 
-  const rows = (accounts.data ?? []).filter((a) => a.status !== "pending");
+  // Users are kept per factory (user, 2026-11-30): the list shows the
+  // accounts whose home factory is the one picked here. The Chairman/Admin
+  // can pick any factory; anyone else only the factories they may open.
+  const { list: myFactories, selected, setSelected, homeOf } = useAdminFactories(factories.data);
+  const all = (accounts.data ?? []).filter((a) => a.status !== "pending");
+  const rows = all.filter((a) => homeOf(a) === selected);
+  const countIn = (id: string) => all.filter((a) => homeOf(a) === id).length;
 
-  // The account's home factory; none recorded = Kubwa.
-  const factoryLabel = (a: Account) => {
-    const list = factories.data ?? [];
-    return (
-      list.find((f) => f.id === a.active_factory_id)?.name ??
-      list.find((f) => f.code === "water")?.name ??
-      "Kubwa Factory"
-    );
-  };
+  const factoryLabel = (a: Account) =>
+    (factories.data ?? []).find((f) => f.id === homeOf(a))?.name ?? "Kubwa Factory";
 
   return (
     <div className="space-y-4">
+      {myFactories.length > 1 && (
+        <div className="flex gap-1 overflow-x-auto border-b">
+          {myFactories.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setSelected(f.id)}
+              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+                f.id === selected
+                  ? "border-primary text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {f.name} ({countIn(f.id)})
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{rows.length} users</p>
-        <CreateUserDialog />
+        <p className="text-sm text-muted-foreground">
+          {rows.length} user{rows.length === 1 ? "" : "s"} in{" "}
+          {myFactories.find((f) => f.id === selected)?.name ?? "this factory"}
+        </p>
+        <CreateUserDialog defaultFactoryId={selected} factories={myFactories} />
       </div>
 
       <Card className="rounded-2xl">
@@ -243,7 +268,8 @@ export function UsersTab() {
 
 function EditUserDialog({ account, onDone }: { account: Account; onDone: () => void }) {
   const { rolesFor, setFactory, setRole, setStatus, factories } = useAccountsAdmin();
-  const factoryList = sortFactories(factories.data ?? []);
+  const { list: allowedFactories } = useAdminFactories(factories.data);
+  const factoryList = sortFactories(allowedFactories);
   const currentFactory =
     account.active_factory_id ?? factoryList.find((f) => f.code === "water")?.id ?? "";
   const allRoles = useAllRoles();

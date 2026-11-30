@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMyFactories } from "@/lib/factory-store";
+import { useFactoryId } from "@/lib/use-factory";
 import { supabase } from "@/integrations/supabase/client";
 import { adminDeleteUser } from "@/lib/admin-users";
 import { applyDefaultPageAccess } from "@/lib/page-access";
@@ -34,6 +37,36 @@ export type Account = {
 };
 
 export type Factory = { id: string; name: string };
+
+// The factories users are created and listed under (Kubwa = "water").
+export const OPERATING_FACTORY_CODES = ["water", "lugbe", "jos"];
+
+type FactoryRow = Factory & { code: string };
+
+// Users are kept apart per factory (user, 2026-11-30). The factories an admin
+// may list and create users in: every operating factory for the Chairman/Admin,
+// otherwise only those the account itself may open (my_factories). Opens on
+// the factory the app is working in.
+export function useAdminFactories(all: FactoryRow[] | undefined) {
+  const mine = useMyFactories();
+  const { data: activeId } = useFactoryId();
+  const allowedIds = new Set((mine.data ?? []).map((f) => f.id));
+  const list = (all ?? [])
+    .filter((f) => OPERATING_FACTORY_CODES.includes(f.code) && allowedIds.has(f.id))
+    .sort(
+      (a, b) => OPERATING_FACTORY_CODES.indexOf(a.code) - OPERATING_FACTORY_CODES.indexOf(b.code),
+    );
+  const [picked, setSelected] = useState<string | null>(null);
+  const selected =
+    (picked && list.some((f) => f.id === picked) && picked) ||
+    (activeId && list.some((f) => f.id === activeId) && activeId) ||
+    list[0]?.id ||
+    "";
+  const kubwaId = (all ?? []).find((f) => f.code === "water")?.id ?? "";
+  // An account's home factory; none recorded = Kubwa.
+  const homeOf = (a: { active_factory_id: string | null }) => a.active_factory_id ?? kubwaId;
+  return { list, selected, setSelected, homeOf };
+}
 export type UserRoleRow = { user_id: string; role: Role; factory_id: string | null };
 
 export function useAccountsAdmin() {
