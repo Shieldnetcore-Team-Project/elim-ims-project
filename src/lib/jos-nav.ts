@@ -208,7 +208,7 @@ export const JOS_GROUPS: JosGroup[] = [
 ];
 
 export const JOS_TOP = {
-  overview: { url: "/jos", title: "Overview", icon: LayoutDashboard },
+  overview: { url: "/jos", title: "Dashboard", icon: LayoutDashboard },
   settings: { url: "/jos/settings", title: "Settings", icon: Settings },
   audit: { url: "/jos/audit", title: "Audit Logs", icon: ScrollText },
 };
