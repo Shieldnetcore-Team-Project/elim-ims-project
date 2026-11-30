@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/sidebar";
 import { JOS_GROUPS, JOS_TOP } from "@/lib/jos-nav";
 import { useJosAccess } from "@/lib/jos";
+import { usePageAccess } from "@/lib/page-access";
 
 // The sidebar while Jos Factory is the active factory: Overview, one entry
 // per department (only those the user was granted), Settings and Audit Logs
@@ -47,7 +48,9 @@ export function JosSidebarContent() {
     </SidebarMenuItem>
   );
 
-  const { overview, settings, audit } = JOS_TOP;
+  const { overview, settings, audit, admin } = JOS_TOP;
+  // Shown to whoever holds any Admin Panel tab, as in the Kubwa sidebar.
+  const { canEntry } = usePageAccess();
   return (
     <SidebarGroup>
       {!collapsed && <SidebarGroupLabel>Jos Factory</SidebarGroupLabel>}
@@ -69,6 +72,8 @@ export function JosSidebarContent() {
               pathname.startsWith(`/jos/${g.dept}/`),
             ),
           )}
+          {canEntry("Admin Panel") &&
+            entry("admin", admin.url, admin.title, admin.icon, pathname === admin.url)}
           {access.isAdmin &&
             entry(
               "settings",

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMyFactories } from "@/lib/factory-store";
+import { useMyFactories, useResolvedFactoryCode } from "@/lib/factory-store";
 import { useFactoryId } from "@/lib/use-factory";
 import { supabase } from "@/integrations/supabase/client";
 import { adminDeleteUser } from "@/lib/admin-users";
@@ -50,9 +50,12 @@ type FactoryRow = Factory & { code: string };
 export function useAdminFactories(all: FactoryRow[] | undefined) {
   const mine = useMyFactories();
   const { data: activeId } = useFactoryId();
+  const { code: activeCode } = useResolvedFactoryCode();
   const allowedIds = new Set((mine.data ?? []).map((f) => f.id));
   const list = (all ?? [])
     .filter((f) => OPERATING_FACTORY_CODES.includes(f.code) && allowedIds.has(f.id))
+    // The Admin Panel opened inside Jos is Jos's own (2026-11-30).
+    .filter((f) => activeCode !== "jos" || f.code === "jos")
     .sort(
       (a, b) => OPERATING_FACTORY_CODES.indexOf(a.code) - OPERATING_FACTORY_CODES.indexOf(b.code),
     );

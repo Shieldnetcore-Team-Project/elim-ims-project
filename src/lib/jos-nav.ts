@@ -6,6 +6,7 @@ import {
   Landmark,
   Settings,
   ScrollText,
+  LayoutGrid,
   type LucideIcon,
 } from "lucide-react";
 import type { JosDept } from "@/lib/jos";
@@ -211,6 +212,8 @@ export const JOS_TOP = {
   overview: { url: "/jos", title: "Dashboard", icon: LayoutDashboard },
   settings: { url: "/jos/settings", title: "Settings", icon: Settings },
   audit: { url: "/jos/audit", title: "Audit Logs", icon: ScrollText },
+  // The one Admin Panel (/admin), opened for Jos (user, 2026-11-30).
+  admin: { url: "/admin", title: "Admin Panel", icon: LayoutGrid },
 };
 
 export function josPage(dept: string, slug: string) {

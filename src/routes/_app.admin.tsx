@@ -13,6 +13,8 @@ import { DeletedSalesTab } from "@/components/admin/deleted-sales-tab";
 import { AuditLogsPage } from "./_app.audit-logs";
 import { usePermissions, type ModuleKey } from "@/lib/permissions";
 import { PAGES, usePageAccess } from "@/lib/page-access";
+import { useIsJos } from "@/lib/jos";
+import { Link } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_app/admin")({
   head: () => ({
@@ -61,13 +63,22 @@ const TABS: { value: string; label: string; module: ModuleKey; render: () => Rea
   },
 ];
 
+// The Admin Panel opened from the Jos Factory sidebar (2026-11-30) works on
+// Jos: Users opens on Jos users. These tabs are left out there, as they are
+// about Kubwa/Lugbe records or Jos has its own page for them: deleted and
+// delete-requested sales are Kubwa sales, page permissions are for the Kubwa
+// pages (Jos uses department grants on Jos > Settings), and Jos has its own
+// Audit Logs.
+const NOT_IN_JOS = new Set(["delete-requests", "deleted-sales", "permissions", "audit-log"]);
+
 function AdminPanelPage() {
+  const isJos = useIsJos();
   const { loading: permsLoading } = usePermissions();
   const { canPage, loading: pagesLoading } = usePageAccess();
   const loading = permsLoading || pagesLoading;
   // Each Admin Panel tab is a page of its own (Users → Page access); the
   // menu lists them by module.
-  const visible = TABS.filter((t) =>
+  const visible = TABS.filter((t) => !(isJos && NOT_IN_JOS.has(t.value))).filter((t) =>
     canPage(
       PAGES.find((p) => p.entry === "Admin Panel" && p.module === t.module) ?? {
         id: `Admin Panel › ${t.module}`,
@@ -103,8 +114,29 @@ function AdminPanelPage() {
   return (
     <div className="space-y-6">
       <div>
+        {isJos && (
+          <div className="text-xs font-medium uppercase tracking-wider text-primary">
+            Jos Factory
+          </div>
+        )}
         <h1 className="text-2xl font-semibold tracking-tight">Admin Panel</h1>
-        <p className="text-sm text-muted-foreground">System administration</p>
+        <p className="text-sm text-muted-foreground">
+          {isJos ? (
+            <>
+              Jos user accounts and factory access. Department access is on{" "}
+              <Link to="/jos/settings" className="text-primary underline">
+                Jos › Settings
+              </Link>
+              ; the activity trail on{" "}
+              <Link to="/jos/audit" className="text-primary underline">
+                Jos › Audit Logs
+              </Link>
+              .
+            </>
+          ) : (
+            "System administration"
+          )}
+        </p>
       </div>
 
       <Tabs value={current} onValueChange={setTab} className="space-y-4">
