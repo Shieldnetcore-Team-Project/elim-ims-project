@@ -71,6 +71,12 @@ export function useAdminFactories(all: FactoryRow[] | undefined) {
   return { list, selected, setSelected, homeOf };
 }
 export type UserRoleRow = { user_id: string; role: Role; factory_id: string | null };
+type DirectoryRow = {
+  user_id: string;
+  roles: { role: Role; factory_id: string | null }[] | null;
+  role_requested: string | null;
+  department: string | null;
+};
 
 export function useAccountsAdmin() {
   const qc = useQueryClient();
@@ -107,16 +113,39 @@ export function useAccountsAdmin() {
     },
   });
 
-  const userRoles = useQuery({
+  // Every account's roles plus the role and department it registered with
+  // (admin_user_directory, 20261130110000). user_roles RLS lets a user read
+  // only their own rows, so a direct read showed "No role" for everyone else.
+  // Until that function is live, fall back to the direct read.
+  const directory = useQuery({
     queryKey: ["all-user-roles"],
     queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC added in 20261130110000
+      const dir = await (supabase.rpc as any)("admin_user_directory");
+      if (!dir.error) {
+        const rows = (dir.data ?? []) as DirectoryRow[];
+        return {
+          roles: rows.flatMap((r) =>
+            (r.roles ?? []).map((x) => ({
+              user_id: r.user_id,
+              role: x.role,
+              factory_id: x.factory_id,
+            })),
+          ) as UserRoleRow[],
+          extra: new Map(rows.map((r) => [r.user_id, r])),
+        };
+      }
       const { data, error } = await supabase.from("user_roles").select("user_id,role,factory_id");
       if (error) throw error;
-      return (data ?? []) as UserRoleRow[];
+      return { roles: (data ?? []) as UserRoleRow[], extra: new Map<string, DirectoryRow>() };
     },
   });
+  const userRoles = { ...directory, data: directory.data?.roles };
 
   const rolesFor = (userId: string) => (userRoles.data ?? []).filter((r) => r.user_id === userId);
+  // The role asked for at registration and the department (profile, else what
+  // was entered when registering).
+  const registeredFor = (userId: string) => directory.data?.extra.get(userId);
 
   const invalidateAll = () => {
     qc.invalidateQueries({ queryKey: ["all-accounts"] });
@@ -258,6 +287,7 @@ export function useAccountsAdmin() {
     factories,
     userRoles,
     rolesFor,
+    registeredFor,
     approve,
     reject,
     setStatus,

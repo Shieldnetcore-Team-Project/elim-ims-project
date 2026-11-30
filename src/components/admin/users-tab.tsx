@@ -74,7 +74,8 @@ function generatePassword(length = 14): string {
 }
 
 export function UsersTab() {
-  const { accounts, lastLogins, rolesFor, remove, resetPassword, factories } = useAccountsAdmin();
+  const { accounts, lastLogins, rolesFor, registeredFor, remove, resetPassword, factories } =
+    useAccountsAdmin();
   const allRoles = useAllRoles();
   const { canWrite, canEdit, canDelete } = usePermissions();
   const canRemove =
@@ -174,7 +175,19 @@ export function UsersTab() {
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {userRoles(a.id).length === 0 ? (
-                        <span className="text-xs text-muted-foreground">No role</span>
+                        // No role granted: the role asked for at registration.
+                        registeredFor(a.id)?.role_requested || a.role_requested ? (
+                          <Badge
+                            variant="outline"
+                            className="gap-1 whitespace-nowrap border-dashed"
+                            title="Requested at registration; no role granted yet"
+                          >
+                            {roleLabel(registeredFor(a.id)?.role_requested ?? a.role_requested)}{" "}
+                            (requested)
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">No role</span>
+                        )
                       ) : (
                         userRoles(a.id).map((r) => (
                           <Badge key={r} variant="outline" className="gap-1 whitespace-nowrap">
@@ -185,7 +198,7 @@ export function UsersTab() {
                     </div>
                   </TableCell>
                   <TableCell className="text-sm">
-                    {a.department?.trim() || (
+                    {a.department?.trim() || registeredFor(a.id)?.department || (
                       <span className="text-xs text-muted-foreground">Not set</span>
                     )}
                   </TableCell>
@@ -267,7 +280,7 @@ export function UsersTab() {
 }
 
 function EditUserDialog({ account, onDone }: { account: Account; onDone: () => void }) {
-  const { rolesFor, setFactory, setRole, setStatus, factories } = useAccountsAdmin();
+  const { rolesFor, registeredFor, setFactory, setRole, setStatus, factories } = useAccountsAdmin();
   const { list: allowedFactories } = useAdminFactories(factories.data);
   const factoryList = sortFactories(allowedFactories);
   const currentFactory =
@@ -281,7 +294,9 @@ function EditUserDialog({ account, onDone }: { account: Account; onDone: () => v
   const [fullName, setFullName] = useState(account.full_name ?? "");
   const [email, setEmail] = useState(account.email ?? "");
   const [phone, setPhone] = useState(account.phone ?? "");
-  const [department, setDepartment] = useState(account.department ?? "");
+  const [department, setDepartment] = useState(
+    account.department?.trim() || registeredFor(account.id)?.department || "",
+  );
   const [role, setRoleValue] = useState<Role>(currentRole);
   const [factoryId, setFactoryId] = useState<string>(currentFactory);
   const [status, setStatusValue] = useState(account.status);

@@ -52,3 +52,31 @@ BEGIN
     (SELECT id FROM factories WHERE code = 'lugbe'), NULL);
   PERFORM pg_temp.check((SELECT status FROM profiles WHERE id = '4b000000-0000-0000-0000-000000000005') = 'active', 'created in Lugbe');
 END $$;
+
+-- @@ Test 3: the Users list gets every account's role and registered department
+DO $$
+DECLARE r record;
+BEGIN
+  -- Registered with a department that never reached the profile.
+  UPDATE auth.users SET raw_user_meta_data = jsonb_build_object('department', 'Quality Control', 'role_requested', 'store_keeper')
+   WHERE id = '4b000000-0000-0000-0000-000000000005';
+  UPDATE profiles SET department = NULL WHERE id = '4b000000-0000-0000-0000-000000000005';
+
+  PERFORM set_config('test.uid', '4b000000-0000-0000-0000-000000000001', false);
+  SELECT * INTO r FROM public.admin_user_directory() WHERE user_id = '4b000000-0000-0000-0000-000000000005';
+  PERFORM pg_temp.check(r.roles @> '[{"role": "store_keeper"}]'::jsonb, 'chairman sees the role: ' || COALESCE(r.roles::text, 'null'));
+  PERFORM pg_temp.check(r.department = 'Quality Control', 'registered department: ' || COALESCE(r.department, 'null'));
+  PERFORM pg_temp.check((SELECT count(*) FROM public.admin_user_directory()
+                          WHERE user_id = '4b000000-0000-0000-0000-000000000003') = 1, 'chairman sees the Jos account');
+
+  -- The Lugbe admin sees Lugbe accounts only.
+  PERFORM set_config('test.uid', '4b000000-0000-0000-0000-000000000002', false);
+  PERFORM pg_temp.check((SELECT count(*) FROM public.admin_user_directory()
+                          WHERE user_id = '4b000000-0000-0000-0000-000000000005') = 1, 'lugbe admin sees lugbe user');
+  PERFORM pg_temp.check((SELECT count(*) FROM public.admin_user_directory()
+                          WHERE user_id = '4b000000-0000-0000-0000-000000000003') = 0, 'lugbe admin does not see the Jos user');
+
+  -- No users permission: refused.
+  PERFORM set_config('test.uid', '4b000000-0000-0000-0000-000000000003', false);
+  PERFORM pg_temp.check(pg_temp.err('SELECT * FROM public.admin_user_directory()') IS NOT NULL, 'staff refused');
+END $$;
