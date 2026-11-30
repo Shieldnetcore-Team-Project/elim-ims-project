@@ -63,8 +63,12 @@ import { Route as AppWarehouseReturnsReportRouteImport } from './routes/_app.war
 import { Route as AppCashLedgerIndexRouteImport } from './routes/_app.cash-ledger.index'
 import { Route as AppCashLedgerDebtsRouteImport } from './routes/_app.cash-ledger.debts'
 import { Route as AppCashLedgerLedgerRouteImport } from './routes/_app.cash-ledger.ledger'
+import { Route as AppJosIndexRouteImport } from './routes/_app.jos.index'
+import { Route as AppJosAuditRouteImport } from './routes/_app.jos.audit'
+import { Route as AppJosSettingsRouteImport } from './routes/_app.jos.settings'
 import { Route as AppMarketerAccountsRepIdRouteImport } from './routes/_app.marketer-accounts_.$repId'
 import { Route as AppPreformInventoryMaterialIdRouteImport } from './routes/_app.preform-inventory_.$materialId'
+import { Route as AppJosDeptPageRouteImport } from './routes/_app.jos.$dept.$page'
 import { Route as AppMarketerAccountsRepIdCustomersCustomerIdRouteImport } from './routes/_app.marketer-accounts_.$repId_.customers.$customerId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -338,6 +342,21 @@ const AppCashLedgerLedgerRoute = AppCashLedgerLedgerRouteImport.update({
   path: '/ledger',
   getParentRoute: () => AppCashLedgerRoute,
 } as any)
+const AppJosIndexRoute = AppJosIndexRouteImport.update({
+  id: '/jos/',
+  path: '/jos/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppJosAuditRoute = AppJosAuditRouteImport.update({
+  id: '/jos/audit',
+  path: '/jos/audit',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppJosSettingsRoute = AppJosSettingsRouteImport.update({
+  id: '/jos/settings',
+  path: '/jos/settings',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMarketerAccountsRepIdRoute =
   AppMarketerAccountsRepIdRouteImport.update({
     id: '/marketer-accounts_/$repId',
@@ -350,6 +369,11 @@ const AppPreformInventoryMaterialIdRoute =
     path: '/preform-inventory/$materialId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppJosDeptPageRoute = AppJosDeptPageRouteImport.update({
+  id: '/jos/$dept/$page',
+  path: '/jos/$dept/$page',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppMarketerAccountsRepIdCustomersCustomerIdRoute =
   AppMarketerAccountsRepIdCustomersCustomerIdRouteImport.update({
     id: '/marketer-accounts_/$repId_/customers/$customerId',
@@ -410,9 +434,13 @@ export interface FileRoutesByFullPath {
   '/warehouse-returns-report': typeof AppWarehouseReturnsReportRoute
   '/cash-ledger/debts': typeof AppCashLedgerDebtsRoute
   '/cash-ledger/ledger': typeof AppCashLedgerLedgerRoute
+  '/jos/audit': typeof AppJosAuditRoute
+  '/jos/settings': typeof AppJosSettingsRoute
   '/marketer-accounts/$repId': typeof AppMarketerAccountsRepIdRoute
   '/preform-inventory/$materialId': typeof AppPreformInventoryMaterialIdRoute
   '/cash-ledger/': typeof AppCashLedgerIndexRoute
+  '/jos/': typeof AppJosIndexRoute
+  '/jos/$dept/$page': typeof AppJosDeptPageRoute
   '/marketer-accounts/$repId/customers/$customerId': typeof AppMarketerAccountsRepIdCustomersCustomerIdRoute
 }
 export interface FileRoutesByTo {
@@ -467,9 +495,13 @@ export interface FileRoutesByTo {
   '/warehouse-returns-report': typeof AppWarehouseReturnsReportRoute
   '/cash-ledger/debts': typeof AppCashLedgerDebtsRoute
   '/cash-ledger/ledger': typeof AppCashLedgerLedgerRoute
+  '/jos/audit': typeof AppJosAuditRoute
+  '/jos/settings': typeof AppJosSettingsRoute
   '/marketer-accounts/$repId': typeof AppMarketerAccountsRepIdRoute
   '/preform-inventory/$materialId': typeof AppPreformInventoryMaterialIdRoute
   '/cash-ledger': typeof AppCashLedgerIndexRoute
+  '/jos': typeof AppJosIndexRoute
+  '/jos/$dept/$page': typeof AppJosDeptPageRoute
   '/marketer-accounts/$repId/customers/$customerId': typeof AppMarketerAccountsRepIdCustomersCustomerIdRoute
 }
 export interface FileRoutesById {
@@ -527,9 +559,13 @@ export interface FileRoutesById {
   '/_app/warehouse-returns-report': typeof AppWarehouseReturnsReportRoute
   '/_app/cash-ledger/debts': typeof AppCashLedgerDebtsRoute
   '/_app/cash-ledger/ledger': typeof AppCashLedgerLedgerRoute
+  '/_app/jos/audit': typeof AppJosAuditRoute
+  '/_app/jos/settings': typeof AppJosSettingsRoute
   '/_app/marketer-accounts_/$repId': typeof AppMarketerAccountsRepIdRoute
   '/_app/preform-inventory_/$materialId': typeof AppPreformInventoryMaterialIdRoute
   '/_app/cash-ledger/': typeof AppCashLedgerIndexRoute
+  '/_app/jos/': typeof AppJosIndexRoute
+  '/_app/jos/$dept/$page': typeof AppJosDeptPageRoute
   '/_app/marketer-accounts_/$repId_/customers/$customerId': typeof AppMarketerAccountsRepIdCustomersCustomerIdRoute
 }
 export interface FileRouteTypes {
@@ -587,9 +623,13 @@ export interface FileRouteTypes {
     | '/warehouse-returns-report'
     | '/cash-ledger/debts'
     | '/cash-ledger/ledger'
+    | '/jos/audit'
+    | '/jos/settings'
     | '/marketer-accounts/$repId'
     | '/preform-inventory/$materialId'
     | '/cash-ledger/'
+    | '/jos/'
+    | '/jos/$dept/$page'
     | '/marketer-accounts/$repId/customers/$customerId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -644,9 +684,13 @@ export interface FileRouteTypes {
     | '/warehouse-returns-report'
     | '/cash-ledger/debts'
     | '/cash-ledger/ledger'
+    | '/jos/audit'
+    | '/jos/settings'
     | '/marketer-accounts/$repId'
     | '/preform-inventory/$materialId'
     | '/cash-ledger'
+    | '/jos'
+    | '/jos/$dept/$page'
     | '/marketer-accounts/$repId/customers/$customerId'
   id:
     | '__root__'
@@ -703,9 +747,13 @@ export interface FileRouteTypes {
     | '/_app/warehouse-returns-report'
     | '/_app/cash-ledger/debts'
     | '/_app/cash-ledger/ledger'
+    | '/_app/jos/audit'
+    | '/_app/jos/settings'
     | '/_app/marketer-accounts_/$repId'
     | '/_app/preform-inventory_/$materialId'
     | '/_app/cash-ledger/'
+    | '/_app/jos/'
+    | '/_app/jos/$dept/$page'
     | '/_app/marketer-accounts_/$repId_/customers/$customerId'
   fileRoutesById: FileRoutesById
 }
@@ -1095,6 +1143,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCashLedgerLedgerRouteImport
       parentRoute: typeof AppCashLedgerRoute
     }
+    '/_app/jos/': {
+      id: '/_app/jos/'
+      path: '/jos'
+      fullPath: '/jos/'
+      preLoaderRoute: typeof AppJosIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/jos/audit': {
+      id: '/_app/jos/audit'
+      path: '/jos/audit'
+      fullPath: '/jos/audit'
+      preLoaderRoute: typeof AppJosAuditRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/jos/settings': {
+      id: '/_app/jos/settings'
+      path: '/jos/settings'
+      fullPath: '/jos/settings'
+      preLoaderRoute: typeof AppJosSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/marketer-accounts_/$repId': {
       id: '/_app/marketer-accounts_/$repId'
       path: '/marketer-accounts/$repId'
@@ -1107,6 +1176,13 @@ declare module '@tanstack/react-router' {
       path: '/preform-inventory/$materialId'
       fullPath: '/preform-inventory/$materialId'
       preLoaderRoute: typeof AppPreformInventoryMaterialIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/jos/$dept/$page': {
+      id: '/_app/jos/$dept/$page'
+      path: '/jos/$dept/$page'
+      fullPath: '/jos/$dept/$page'
+      preLoaderRoute: typeof AppJosDeptPageRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/marketer-accounts_/$repId_/customers/$customerId': {
@@ -1184,8 +1260,12 @@ interface AppRouteChildren {
   AppWarehouseActivityRoute: typeof AppWarehouseActivityRoute
   AppWarehouseProductsReportRoute: typeof AppWarehouseProductsReportRoute
   AppWarehouseReturnsReportRoute: typeof AppWarehouseReturnsReportRoute
+  AppJosAuditRoute: typeof AppJosAuditRoute
+  AppJosSettingsRoute: typeof AppJosSettingsRoute
   AppMarketerAccountsRepIdRoute: typeof AppMarketerAccountsRepIdRoute
   AppPreformInventoryMaterialIdRoute: typeof AppPreformInventoryMaterialIdRoute
+  AppJosIndexRoute: typeof AppJosIndexRoute
+  AppJosDeptPageRoute: typeof AppJosDeptPageRoute
   AppMarketerAccountsRepIdCustomersCustomerIdRoute: typeof AppMarketerAccountsRepIdCustomersCustomerIdRoute
 }
 
@@ -1238,8 +1318,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppWarehouseActivityRoute: AppWarehouseActivityRoute,
   AppWarehouseProductsReportRoute: AppWarehouseProductsReportRoute,
   AppWarehouseReturnsReportRoute: AppWarehouseReturnsReportRoute,
+  AppJosAuditRoute: AppJosAuditRoute,
+  AppJosSettingsRoute: AppJosSettingsRoute,
   AppMarketerAccountsRepIdRoute: AppMarketerAccountsRepIdRoute,
   AppPreformInventoryMaterialIdRoute: AppPreformInventoryMaterialIdRoute,
+  AppJosIndexRoute: AppJosIndexRoute,
+  AppJosDeptPageRoute: AppJosDeptPageRoute,
   AppMarketerAccountsRepIdCustomersCustomerIdRoute:
     AppMarketerAccountsRepIdCustomersCustomerIdRoute,
 }

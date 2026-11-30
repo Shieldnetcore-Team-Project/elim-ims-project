@@ -61,6 +61,7 @@ export const Route = createFileRoute("/_app/inventory")({
 const FACTORY_LABEL = {
   water: { name: "Kubwa Factory", icon: Droplet },
   lugbe: { name: "Lugbe Factory", icon: Droplet },
+  jos: { name: "Jos Factory", icon: Droplet },
 } as const;
 
 type RawMaterialRow = {
@@ -232,8 +233,8 @@ function InventoryOverviewPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Warehouse Overview</h1>
           <p className="text-sm text-muted-foreground">
-            Every finished product on hand at this factory, ready to post to marketers,
-            distributors and the Company Retail Shop.
+            Every finished product on hand at this factory, ready to post to marketers, distributors
+            and the Company Retail Shop.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

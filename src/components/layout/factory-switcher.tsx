@@ -14,6 +14,7 @@ import { useState } from "react";
 const FALLBACK_NAME: Record<FactoryCode, string> = {
   water: "Kubwa Factory",
   lugbe: "Lugbe Factory",
+  jos: "Jos Factory",
 };
 
 // Factory dropdown beside the Dashboard title (user, 2026-11-21). The

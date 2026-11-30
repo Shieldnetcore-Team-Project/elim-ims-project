@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { TopBar } from "@/components/layout/top-bar";
+import { JosWorkspaceGuard } from "@/components/jos/jos-guard";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -110,6 +111,7 @@ function AppLayout() {
       <SidebarInset>
         <TopBar />
         <main className="min-w-0 flex-1 p-3 sm:p-4 md:p-6">
+          <JosWorkspaceGuard />
           <Outlet />
         </main>
       </SidebarInset>

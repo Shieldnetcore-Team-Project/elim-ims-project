@@ -16,6 +16,8 @@ import { activeNavTitle, itemUrls, nav } from "@/lib/nav";
 import { entryUrl, usePageAccess } from "@/lib/page-access";
 import { usePendingAttention } from "@/lib/pending-attention";
 import { Badge } from "@/components/ui/badge";
+import { useIsJos } from "@/lib/jos";
+import { JosSidebarContent } from "@/components/jos/jos-sidebar";
 
 export function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
@@ -27,6 +29,7 @@ export function AppSidebar() {
   // an entry shows when any of its pages is allowed.
   const { canPage, canEntry } = usePageAccess();
   const { byUrl } = usePendingAttention();
+  const isJos = useIsJos();
 
   return (
     // Opens and collapses only through the toggle button (or its keyboard
@@ -54,64 +57,67 @@ export function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        {nav.map((group) => {
-          const items = group.items.filter((item) => canEntry(item.title));
-          if (items.length === 0) return null;
-          return (
-            <SidebarGroup key={group.section}>
-              {!collapsed && <SidebarGroupLabel>{group.section}</SidebarGroupLabel>}
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {items.map((item) => {
-                    // An entry covers its own url plus any tab routes grouped
-                    // under it (e.g. Retail -> /sales-returns) for the
-                    // pending-count badge. Only one entry is highlighted: a
-                    // page under two entries follows the one it was opened from.
-                    const pending = itemUrls(item).reduce((n, u) => n + (byUrl.get(u) ?? 0), 0);
-                    const active = item.title === activeTitle;
-                    return (
-                      <SidebarMenuItem key={item.title}>
-                        <SidebarMenuButton asChild isActive={active}>
-                          <Link
-                            to={entryUrl(item, canPage)}
-                            state={{ section: item.title }}
-                            // On mobile the sidebar is a sheet; close it so the page shows.
-                            onClick={() => setOpenMobile(false)}
-                            className={
-                              active
-                                ? "flex items-center gap-2 bg-sidebar-accent text-sidebar-accent-foreground"
-                                : "flex items-center gap-2 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground"
-                            }
-                          >
-                            <span className="relative">
-                              <item.icon className="h-4 w-4" />
-                              {collapsed && pending > 0 && (
-                                <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
-                              )}
-                            </span>
-                            {!collapsed && (
-                              <span className="flex flex-1 items-center justify-between gap-2">
-                                <span>{item.title}</span>
-                                {pending > 0 && (
-                                  <Badge
-                                    variant="destructive"
-                                    className="h-5 min-w-5 justify-center rounded-full px-1 text-[10px]"
-                                  >
-                                    {pending > 99 ? "99+" : pending}
-                                  </Badge>
+        {/* Jos Factory has its own departments and pages (2026-11-29). */}
+        {isJos && <JosSidebarContent />}
+        {!isJos &&
+          nav.map((group) => {
+            const items = group.items.filter((item) => canEntry(item.title));
+            if (items.length === 0) return null;
+            return (
+              <SidebarGroup key={group.section}>
+                {!collapsed && <SidebarGroupLabel>{group.section}</SidebarGroupLabel>}
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {items.map((item) => {
+                      // An entry covers its own url plus any tab routes grouped
+                      // under it (e.g. Retail -> /sales-returns) for the
+                      // pending-count badge. Only one entry is highlighted: a
+                      // page under two entries follows the one it was opened from.
+                      const pending = itemUrls(item).reduce((n, u) => n + (byUrl.get(u) ?? 0), 0);
+                      const active = item.title === activeTitle;
+                      return (
+                        <SidebarMenuItem key={item.title}>
+                          <SidebarMenuButton asChild isActive={active}>
+                            <Link
+                              to={entryUrl(item, canPage)}
+                              state={{ section: item.title }}
+                              // On mobile the sidebar is a sheet; close it so the page shows.
+                              onClick={() => setOpenMobile(false)}
+                              className={
+                                active
+                                  ? "flex items-center gap-2 bg-sidebar-accent text-sidebar-accent-foreground"
+                                  : "flex items-center gap-2 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground"
+                              }
+                            >
+                              <span className="relative">
+                                <item.icon className="h-4 w-4" />
+                                {collapsed && pending > 0 && (
+                                  <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive" />
                                 )}
                               </span>
-                            )}
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          );
-        })}
+                              {!collapsed && (
+                                <span className="flex flex-1 items-center justify-between gap-2">
+                                  <span>{item.title}</span>
+                                  {pending > 0 && (
+                                    <Badge
+                                      variant="destructive"
+                                      className="h-5 min-w-5 justify-center rounded-full px-1 text-[10px]"
+                                    >
+                                      {pending > 99 ? "99+" : pending}
+                                    </Badge>
+                                  )}
+                                </span>
+                              )}
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            );
+          })}
       </SidebarContent>
       <SidebarFooter>
         {!collapsed && (

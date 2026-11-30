@@ -12,7 +12,12 @@ import { supabase } from "@/integrations/supabase/client";
 // the other factory (factory_access, read through my_factories()).
 // A stored choice the account may not open is ignored, so a value left in
 // the browser by someone else never opens a factory for the wrong person.
-export type FactoryCode = "water" | "lugbe";
+// Jos Factory ("jos", 2026-11-29) has its own Store / Production / Sales /
+// Accounting workspace under /jos (src/lib/jos.ts), not the Kubwa pages.
+export type FactoryCode = "water" | "lugbe" | "jos";
+const CODES: FactoryCode[] = ["water", "lugbe", "jos"];
+const asCode = (v: string | null | undefined): FactoryCode | null =>
+  v && (CODES as string[]).includes(v) ? (v as FactoryCode) : null;
 
 const KEY = "fmis.activeFactoryCode";
 const listeners = new Set<() => void>();
@@ -22,7 +27,7 @@ function readStored(): FactoryCode | null {
   if (typeof window === "undefined") return null;
   try {
     const v = window.localStorage.getItem(KEY);
-    return v === "lugbe" || v === "water" ? v : null;
+    return asCode(v);
   } catch {
     return null;
   }
@@ -82,7 +87,7 @@ export function useResolvedFactoryCode(): { code: FactoryCode; ready: boolean } 
   if (mine.isError) return { code: "water", ready: true };
   if (!mine.data) return { code: stored ?? "water", ready: false };
   if (stored && mine.data.some((f) => f.code === stored)) return { code: stored, ready: true };
-  return { code: mine.data[0]?.code === "lugbe" ? "lugbe" : "water", ready: true };
+  return { code: asCode(mine.data[0]?.code) ?? "water", ready: true };
 }
 
 export function useActiveFactoryCode(): FactoryCode {
