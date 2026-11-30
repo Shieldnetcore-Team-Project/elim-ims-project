@@ -28,7 +28,8 @@ import {
   DEPT_LABEL,
   type JosDept,
 } from "@/lib/jos";
-import { josPage } from "@/lib/jos-nav";
+import { Link } from "@tanstack/react-router";
+import { JOS_GROUPS, josPage } from "@/lib/jos-nav";
 import { DateRange, JTable, JosHeader, KPI, NoAccess, Section, fmtDateTime } from "./kit";
 import * as S from "./store";
 import * as P from "./production";
@@ -94,8 +95,34 @@ export function JosDeptPage({ dept, slug }: { dept: string; slug: string }) {
   if (!access.can(dept as JosDept)) return <NoAccess what={`Jos ${def.group.title}`} />;
   return (
     <div className="space-y-4">
+      <JosDeptTabs dept={def.group.dept} active={slug} />
       <JosHeader title={def.page.title} hint={def.page.hint} />
       <Page />
+    </div>
+  );
+}
+
+// A department's pages as a tab bar at the top of each of its pages (same
+// look as SectionTabs on the Kubwa pages).
+function JosDeptTabs({ dept, active }: { dept: JosDept; active: string }) {
+  const group = JOS_GROUPS.find((g) => g.dept === dept);
+  if (!group) return null;
+  return (
+    <div className="flex gap-1 overflow-x-auto border-b">
+      {group.pages.map((p) => (
+        <Link
+          key={p.slug}
+          to="/jos/$dept/$page"
+          params={{ dept, page: p.slug }}
+          className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+            p.slug === active
+              ? "border-primary text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          {p.title}
+        </Link>
+      ))}
     </div>
   );
 }

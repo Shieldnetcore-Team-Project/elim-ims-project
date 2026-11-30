@@ -1,5 +1,4 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -7,18 +6,15 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { JOS_GROUPS, JOS_TOP } from "@/lib/jos-nav";
 import { useJosAccess } from "@/lib/jos";
 
-// The sidebar while Jos Factory is the active factory: Overview, the four
-// departments (collapsible, only those the user was granted), Settings and
-// Audit Logs (Chairman/Admin).
+// The sidebar while Jos Factory is the active factory: Overview, one entry
+// per department (only those the user was granted), Settings and Audit Logs
+// (Chairman/Admin). A department's pages are tabs on its pages (user,
+// 2026-11-30: no collapsible menus), see JosDeptTabs.
 export function JosSidebarContent() {
   const { state, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
@@ -26,67 +22,63 @@ export function JosSidebarContent() {
   const access = useJosAccess();
   const close = () => setOpenMobile(false);
 
-  const top = (item: (typeof JOS_TOP)[keyof typeof JOS_TOP]) => {
-    const active = pathname === item.url;
-    return (
-      <SidebarMenuItem key={item.url}>
-        <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
-          <Link to={item.url} onClick={close} className="flex items-center gap-2">
-            <item.icon className="h-4 w-4" />
-            {!collapsed && <span>{item.title}</span>}
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    );
-  };
+  const entry = (
+    key: string,
+    url: string,
+    title: string,
+    Icon: typeof JOS_TOP.overview.icon,
+    active: boolean,
+  ) => (
+    <SidebarMenuItem key={key}>
+      <SidebarMenuButton asChild isActive={active} tooltip={title}>
+        <Link
+          to={url}
+          onClick={close}
+          className={
+            active
+              ? "flex items-center gap-2 bg-sidebar-accent text-sidebar-accent-foreground"
+              : "flex items-center gap-2 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground"
+          }
+        >
+          <Icon className="h-4 w-4" />
+          {!collapsed && <span>{title}</span>}
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
 
+  const { overview, settings, audit } = JOS_TOP;
   return (
     <SidebarGroup>
       {!collapsed && <SidebarGroupLabel>Jos Factory</SidebarGroupLabel>}
       <SidebarGroupContent>
         <SidebarMenu>
-          {top(JOS_TOP.overview)}
-          {JOS_GROUPS.filter((g) => access.can(g.dept)).map((g) => {
-            const base = `/jos/${g.dept}`;
-            const inGroup = pathname.startsWith(base + "/");
-            return (
-              <Collapsible key={g.dept} defaultOpen={inGroup} className="group/collapsible" asChild>
-                <SidebarMenuItem>
-                  <CollapsibleTrigger asChild>
-                    <SidebarMenuButton isActive={inGroup && collapsed} tooltip={g.title}>
-                      <g.icon className="h-4 w-4" />
-                      {!collapsed && <span className="flex-1">{g.title}</span>}
-                      {!collapsed && (
-                        <ChevronRight className="h-4 w-4 transition-transform group-data-[state=open]/collapsible:rotate-90" />
-                      )}
-                    </SidebarMenuButton>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <SidebarMenuSub>
-                      {g.pages.map((p) => {
-                        const url = `${base}/${p.slug}`;
-                        return (
-                          <SidebarMenuSubItem key={p.slug}>
-                            <SidebarMenuSubButton asChild isActive={pathname === url}>
-                              <Link
-                                to="/jos/$dept/$page"
-                                params={{ dept: g.dept, page: p.slug }}
-                                onClick={close}
-                              >
-                                <span>{p.title}</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        );
-                      })}
-                    </SidebarMenuSub>
-                  </CollapsibleContent>
-                </SidebarMenuItem>
-              </Collapsible>
-            );
-          })}
-          {access.isAdmin && top(JOS_TOP.settings)}
-          {access.isAdmin && top(JOS_TOP.audit)}
+          {entry(
+            "overview",
+            overview.url,
+            overview.title,
+            overview.icon,
+            pathname === overview.url,
+          )}
+          {JOS_GROUPS.filter((g) => access.can(g.dept)).map((g) =>
+            entry(
+              g.dept,
+              `/jos/${g.dept}/${g.pages[0].slug}`,
+              g.title,
+              g.icon,
+              pathname.startsWith(`/jos/${g.dept}/`),
+            ),
+          )}
+          {access.isAdmin &&
+            entry(
+              "settings",
+              settings.url,
+              settings.title,
+              settings.icon,
+              pathname === settings.url,
+            )}
+          {access.isAdmin &&
+            entry("audit", audit.url, audit.title, audit.icon, pathname === audit.url)}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>
