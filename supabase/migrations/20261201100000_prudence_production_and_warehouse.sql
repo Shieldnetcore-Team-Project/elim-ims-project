@@ -44,6 +44,29 @@ ALTER TABLE public.release_self_accept ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.release_self_accept FROM anon, authenticated;
 GRANT ALL ON public.release_self_accept TO service_role;
 
+-- An earlier version of this file created the table keyed by user only (no
+-- factory). Upgrade it in place: existing rows are Lugbe's (Prudence).
+ALTER TABLE public.release_self_accept ADD COLUMN IF NOT EXISTS factory_id uuid REFERENCES public.factories(id) ON DELETE CASCADE;
+UPDATE public.release_self_accept
+   SET factory_id = (SELECT id FROM public.factories WHERE code = 'lugbe')
+ WHERE factory_id IS NULL;
+ALTER TABLE public.release_self_accept ALTER COLUMN factory_id SET NOT NULL;
+DO $$
+DECLARE c text;
+BEGIN
+  -- Key: (user, factory). Drop an old key on user only.
+  FOR c IN SELECT con.conname FROM pg_constraint con
+            WHERE con.conrelid = 'public.release_self_accept'::regclass AND con.contype = 'p'
+              AND array_length(con.conkey, 1) = 1
+  LOOP
+    EXECUTE format('ALTER TABLE public.release_self_accept DROP CONSTRAINT %I', c);
+  END LOOP;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint con
+                  WHERE con.conrelid = 'public.release_self_accept'::regclass AND con.contype = 'p') THEN
+    ALTER TABLE public.release_self_accept ADD PRIMARY KEY (user_id, factory_id);
+  END IF;
+END $$;
+
 -- As 20261109100000 (Sachet Water for someone assigned it by name), plus
 -- anyone listed in release_self_accept for the factory the product is in.
 CREATE OR REPLACE FUNCTION public._may_accept_own_release(p_user uuid, p_product uuid)
