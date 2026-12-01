@@ -124,7 +124,7 @@ export function FactoryTab() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-semibold">{count}</div>
-                <p className="text-xs text-muted-foreground">users who can open this factory</p>
+                <p className="text-xs text-muted-foreground">of this factory's users can open it</p>
               </CardContent>
             </Card>
           );

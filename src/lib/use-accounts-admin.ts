@@ -1,6 +1,5 @@
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMyFactories, useResolvedFactoryCode } from "@/lib/factory-store";
+import { useMyFactories } from "@/lib/factory-store";
 import { useFactoryId } from "@/lib/use-factory";
 import { supabase } from "@/integrations/supabase/client";
 import { adminDeleteUser } from "@/lib/admin-users";
@@ -43,32 +42,26 @@ export const OPERATING_FACTORY_CODES = ["water", "lugbe", "jos"];
 
 type FactoryRow = Factory & { code: string };
 
-// Users are kept apart per factory (user, 2026-11-30). The factories an admin
-// may list and create users in: every operating factory for the Chairman/Admin,
-// otherwise only those the account itself may open (my_factories). Opens on
-// the factory the app is working in.
+// Users are kept apart per factory (user, 2026-11-30/12-01). Each factory's
+// Admin Panel shows only that factory's accounts: `selected` is always the
+// factory the app is working in (switch factory to see another factory's
+// users). `list` is the factories this admin may create or move accounts
+// into: every operating factory for the Chairman/Admin, otherwise only those
+// the account itself may open (my_factories).
 export function useAdminFactories(all: FactoryRow[] | undefined) {
   const mine = useMyFactories();
   const { data: activeId } = useFactoryId();
-  const { code: activeCode } = useResolvedFactoryCode();
   const allowedIds = new Set((mine.data ?? []).map((f) => f.id));
   const list = (all ?? [])
     .filter((f) => OPERATING_FACTORY_CODES.includes(f.code) && allowedIds.has(f.id))
-    // The Admin Panel opened inside Jos is Jos's own (2026-11-30).
-    .filter((f) => activeCode !== "jos" || f.code === "jos")
     .sort(
       (a, b) => OPERATING_FACTORY_CODES.indexOf(a.code) - OPERATING_FACTORY_CODES.indexOf(b.code),
     );
-  const [picked, setSelected] = useState<string | null>(null);
-  const selected =
-    (picked && list.some((f) => f.id === picked) && picked) ||
-    (activeId && list.some((f) => f.id === activeId) && activeId) ||
-    list[0]?.id ||
-    "";
+  const selected = activeId ?? "";
   const kubwaId = (all ?? []).find((f) => f.code === "water")?.id ?? "";
   // An account's home factory; none recorded = Kubwa.
   const homeOf = (a: { active_factory_id: string | null }) => a.active_factory_id ?? kubwaId;
-  return { list, selected, setSelected, homeOf };
+  return { list, selected, homeOf };
 }
 export type UserRoleRow = { user_id: string; role: Role; factory_id: string | null };
 type DirectoryRow = {
@@ -81,7 +74,8 @@ type DirectoryRow = {
 export function useAccountsAdmin() {
   const qc = useQueryClient();
 
-  const accounts = useQuery({
+  // Every account (Auth Users needs them all to spot a login with no profile).
+  const allAccounts = useQuery({
     queryKey: ["all-accounts"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -281,8 +275,21 @@ export function useAccountsAdmin() {
     toast.success(`Password reset email sent to ${email}`);
   };
 
+  // The accounts of the factory the app is working in -- what every Admin
+  // Panel tab lists (2026-12-01). Home factory; none recorded = Kubwa.
+  const { data: activeFactoryId } = useFactoryId();
+  const kubwaId = (factories.data ?? []).find((f) => f.code === "water")?.id;
+  const accounts = {
+    ...allAccounts,
+    data:
+      allAccounts.data && activeFactoryId && kubwaId
+        ? allAccounts.data.filter((a) => (a.active_factory_id ?? kubwaId) === activeFactoryId)
+        : undefined,
+  };
+
   return {
     accounts,
+    allAccounts,
     lastLogins,
     factories,
     userRoles,

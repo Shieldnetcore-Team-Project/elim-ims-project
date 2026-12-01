@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useFactoryId } from "@/lib/use-factory";
+import { getFactoryIdByCode } from "@/lib/factories";
 import { adminListAuthUsers } from "@/lib/admin-users";
 import { useAccountsAdmin } from "@/lib/use-accounts-admin";
 import { usePermissions } from "@/lib/permissions";
@@ -33,7 +35,13 @@ import { RefreshCw, Trash2, AlertTriangle } from "lucide-react";
 // visible and one click away from a real, permanent delete.
 export function AuthUsersTab() {
   const qc = useQueryClient();
-  const { accounts, remove } = useAccountsAdmin();
+  const { accounts, allAccounts, remove } = useAccountsAdmin();
+  const { data: activeFactoryId } = useFactoryId();
+  const { data: kubwaId } = useQuery({
+    queryKey: ["factory-id", "water"],
+    queryFn: () => getFactoryIdByCode("water"),
+    staleTime: Infinity,
+  });
   const { canWrite, canEdit, canDelete } = usePermissions();
   const canRemove =
     canWrite("account-approvals") || canEdit("account-approvals") || canDelete("account-approvals");
@@ -52,8 +60,13 @@ export function AuthUsersTab() {
     qc.invalidateQueries({ queryKey: ["all-accounts"] });
   };
 
-  const profileIds = new Set((accounts.data ?? []).map((a) => a.id));
-  const rows = authUsers.data ?? [];
+  // Logins of this factory's accounts only (2026-12-01). A login with no
+  // profile at all belongs to no factory; it is listed in Kubwa's panel.
+  const profileIds = new Set((allAccounts.data ?? []).map((a) => a.id));
+  const hereIds = new Set((accounts.data ?? []).map((a) => a.id));
+  const rows = (authUsers.data ?? []).filter((u) =>
+    profileIds.has(u.id) ? hereIds.has(u.id) : activeFactoryId === kubwaId,
+  );
 
   return (
     <div className="space-y-4">

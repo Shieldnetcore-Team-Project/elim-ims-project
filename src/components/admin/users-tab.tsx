@@ -93,41 +93,22 @@ export function UsersTab() {
     return v ? new Date(v).toLocaleString() : "Never";
   };
 
-  // Users are kept per factory (user, 2026-11-30): the list shows the
-  // accounts whose home factory is the one picked here. The Chairman/Admin
-  // can pick any factory; anyone else only the factories they may open.
-  const { list: myFactories, selected, setSelected, homeOf } = useAdminFactories(factories.data);
+  // Users are kept per factory (user, 2026-12-01): only the accounts whose
+  // home factory is the factory the app is in. Switch factory (Dashboard
+  // dropdown) to see another factory's users.
+  const { list: myFactories, selected, homeOf } = useAdminFactories(factories.data);
   const all = (accounts.data ?? []).filter((a) => a.status !== "pending");
   const rows = all.filter((a) => homeOf(a) === selected);
-  const countIn = (id: string) => all.filter((a) => homeOf(a) === id).length;
 
   const factoryLabel = (a: Account) =>
     (factories.data ?? []).find((f) => f.id === homeOf(a))?.name ?? "Kubwa Factory";
 
   return (
     <div className="space-y-4">
-      {myFactories.length > 1 && (
-        <div className="flex gap-1 overflow-x-auto border-b">
-          {myFactories.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setSelected(f.id)}
-              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                f.id === selected
-                  ? "border-primary text-foreground"
-                  : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {f.name} ({countIn(f.id)})
-            </button>
-          ))}
-        </div>
-      )}
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           {rows.length} user{rows.length === 1 ? "" : "s"} in{" "}
-          {myFactories.find((f) => f.id === selected)?.name ?? "this factory"}
+          {(factories.data ?? []).find((f) => f.id === selected)?.name ?? "this factory"}
         </p>
         <CreateUserDialog defaultFactoryId={selected} factories={myFactories} />
       </div>
