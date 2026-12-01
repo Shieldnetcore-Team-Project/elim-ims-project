@@ -18,7 +18,8 @@ INSERT INTO sales_reps(id, factory_id, full_name, status, kind)
 SELECT 'bf270000-0000-0000-0000-0000000000a5', id, 'Other Marketer', 'active', 'rep' FROM factories WHERE code = 'water';
 -- The seeded marketers: Emmanuel (was Emma), Abiodun, Godwin, Sunday.
 CREATE TEMP TABLE ids AS
-SELECT lower(full_name) AS k, id AS v FROM sales_reps WHERE full_name IN ('Emmanuel', 'Abiodun', 'Godwin', 'Sunday');
+SELECT lower(full_name) AS k, id AS v FROM sales_reps WHERE full_name IN ('Emmanuel', 'Abiodun', 'Godwin', 'Sunday')
+   AND factory_id = (SELECT id FROM factories WHERE code = 'water');
 INSERT INTO customers(id, factory_id, name, phone, registered, sales_rep_id, outstanding_balance)
 SELECT x.id::uuid, f.id, x.n, x.ph, true, x.rep::uuid, 0
   FROM factories f, (VALUES
