@@ -20,8 +20,12 @@
 --     and every Warehouse tab;
 --   * accepting her own releases: accept_production_release refuses the
 --     person who released the goods. She does both jobs, so she -- and only
---     someone listed in release_self_accept -- may accept her own. Everyone
---     else still needs a second person. Gideon's sachet rule is unchanged.
+--     someone listed in release_self_accept -- may accept her own, and only
+--     for products of the factory she is listed for (Lugbe). Everyone else
+--     still needs a second person. Gideon's sachet rule is unchanged.
+-- Lugbe only (user, 2026-12-01: "any adjustment we do in Lugbe, let it be for
+-- just Lugbe, as Kubwa is stable"): her roles are tied to Lugbe and nothing
+-- here changes how Kubwa works for anyone.
 -- No product limits are added: she handles every product.
 -- Matched by her email; nothing changes (a notice says why) unless exactly
 -- one account has it and it is not an Admin / Chairman. Audit-logged. Safe
@@ -30,19 +34,22 @@
 
 -- 1. Who may accept a release they made themselves ---------------------------
 CREATE TABLE IF NOT EXISTS public.release_self_accept (
-  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  factory_id uuid NOT NULL REFERENCES public.factories(id) ON DELETE CASCADE,
   reason text NOT NULL,
-  granted_at timestamptz NOT NULL DEFAULT now()
+  granted_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, factory_id)
 );
 ALTER TABLE public.release_self_accept ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.release_self_accept FROM anon, authenticated;
 GRANT ALL ON public.release_self_accept TO service_role;
 
 -- As 20261109100000 (Sachet Water for someone assigned it by name), plus
--- anyone listed in release_self_accept.
+-- anyone listed in release_self_accept for the factory the product is in.
 CREATE OR REPLACE FUNCTION public._may_accept_own_release(p_user uuid, p_product uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT EXISTS (SELECT 1 FROM release_self_accept s WHERE s.user_id = p_user)
+  SELECT EXISTS (SELECT 1 FROM release_self_accept s JOIN products p ON p.id = p_product
+                  WHERE s.user_id = p_user AND s.factory_id = p.factory_id)
       OR (to_regclass('public.user_product_rules') IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM user_product_rules r JOIN products p ON p.id = p_product
@@ -73,9 +80,12 @@ BEGIN
     RAISE NOTICE 'Skipped: % is an Admin / Chairman -- not changed', v_name;
     RETURN;
   END IF;
-  -- Her home factory (Lugbe); none recorded = Kubwa.
-  v_factory := COALESCE((SELECT active_factory_id FROM profiles WHERE id = v_user),
-                        (SELECT id FROM factories WHERE code = 'water'));
+  -- Lugbe only: her account must be a Lugbe account.
+  v_factory := (SELECT id FROM factories WHERE code = 'lugbe');
+  IF v_factory IS NULL OR (SELECT active_factory_id FROM profiles WHERE id = v_user) IS DISTINCT FROM v_factory THEN
+    RAISE NOTICE 'Skipped: % is not a Lugbe Factory account -- nothing changed (Kubwa is left as it is)', v_name;
+    RETURN;
+  END IF;
 
   v_before := jsonb_build_object(
     'roles', (SELECT COALESCE(jsonb_agg(jsonb_build_object('role', role, 'factory_id', factory_id)), '[]'::jsonb)
@@ -108,9 +118,9 @@ BEGIN
     'Warehouse › Returns Report', 'Warehouse › Returns', 'Warehouse › Finished Products']) AS p
   ON CONFLICT (user_id, page_id) DO UPDATE SET granted = true, granted_at = now();
 
-  INSERT INTO release_self_accept (user_id, reason)
-  VALUES (v_user, 'Production manager and Warehouse in one person (user, 2026-12-01)')
-  ON CONFLICT (user_id) DO NOTHING;
+  INSERT INTO release_self_accept (user_id, factory_id, reason)
+  VALUES (v_user, v_factory, 'Production manager and Warehouse in one person (user, 2026-12-01)')
+  ON CONFLICT (user_id, factory_id) DO NOTHING;
 
   INSERT INTO audit_logs(user_id, factory_id, action, entity, entity_id, old_value, new_value)
   VALUES (auth.uid(), v_factory, 'grant_permission', 'permission_overrides', v_user::text, v_before,
