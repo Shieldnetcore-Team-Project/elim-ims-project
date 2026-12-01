@@ -1970,25 +1970,33 @@ function RequestPurchaseDialog({ material, onDone }: { material: Material; onDon
   );
 }
 
-type IssueDepartment = "production" | "quality_control" | "lugbe" | "jos";
+type IssueDepartment = "production" | "quality_control" | "lugbe" | "jos" | "kubwa";
 const ISSUE_DEPARTMENT_LABEL: Record<IssueDepartment, string> = {
   production: "Production Manager",
   quality_control: "Quality Control",
   lugbe: "Lugbe",
   jos: "Jos",
+  kubwa: "Kubwa",
 };
-// Other sites (20261029100000): no user on the system to pick; whoever
-// collected it is typed in, and it is a general issue.
-const ISSUE_SITES: IssueDepartment[] = ["lugbe", "jos"];
-// Lugbe Factory (2026-11-21): Kubwa's Store issues to Lugbe's Quality Control
-// or Production Manager. The issue lands in Lugbe's own flow (QC confirms it
-// on Received from Store; PM gets it as Process Material Qty In),
-// 20261121160000. Picked as "lugbe:quality_control" / "lugbe:production".
-const LUGBE_TO_LABEL: Record<"quality_control" | "production", string> = {
-  quality_control: "Lugbe — Quality Control",
-  production: "Lugbe — Production Manager",
+// Other sites (20261029100000): whoever collected it is typed in, and it is
+// a general issue. Kubwa is a destination for Lugbe's Store (2026-12-01).
+const ISSUE_SITES: IssueDepartment[] = ["lugbe", "jos", "kubwa"];
+// Every factory's Store issues to every other factory's QC or Production
+// Manager, by department or a named person (user, 2026-12-01;
+// issue_recipients_all / issue_raw_material to_factory, 20261201150000). The
+// issue lands in that factory's own flow. Jos is a site: a named Jos
+// production person may be picked, nothing is added to Jos's stock.
+// Values: "x:<factory code>:<dept>:<user id or empty>", "jos:<user id or empty>".
+type AnyRecipient = {
+  id: string;
+  full_name: string;
+  department: "production" | "quality_control";
+  factory_code: string;
+  factory_name: string;
 };
-
+const OTHER_FACTORY_CODES = ["water", "lugbe"] as const;
+const FACTORY_SHORT: Record<string, string> = { water: "Kubwa", lugbe: "Lugbe", jos: "Jos" };
+const SITE_OF: Record<string, IssueDepartment> = { water: "kubwa", lugbe: "lugbe" };
 function IssueDialog({ material, onDone }: { material: Material; onDone: () => void }) {
   const { data: factoryId } = useFactoryId();
   // People the Store can issue to (issue_recipients, 20261020160000):
@@ -2005,14 +2013,39 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
       return (data ?? []) as { id: string; full_name: string; department: IssueDepartment }[];
     },
   });
-  // "<department>:<user id>", or "<department>:" for the department only.
+  // PMs and QCs of every factory, and Jos production people.
+  const everyone = useQuery({
+    queryKey: ["issue-recipients-all"],
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
+      const { data, error } = await (supabase as any).rpc("issue_recipients_all");
+      if (error) return [] as AnyRecipient[]; // before the database update
+      return (data ?? []) as AnyRecipient[];
+    },
+  });
+  const activeCode = useActiveFactoryCode();
+  const otherFactories = OTHER_FACTORY_CODES.filter((c) => c !== activeCode);
+  // "<department>:<user id>", or "<department>:" for the department only;
+  // "x:<factory>:<dept>:<user?>" for another factory.
   const [issueTo, setIssueTo] = useState("");
-  const [toDept, toPart] = issueTo.split(":") as [IssueDepartment | "", string | undefined];
-  const lugbeTo =
-    toDept === "lugbe" && (toPart === "quality_control" || toPart === "production") ? toPart : null;
-  const toUser = toDept === "lugbe" ? undefined : toPart;
-  // Only Kubwa's Store issues to Lugbe; Lugbe's own Store doesn't list itself.
-  const inKubwa = useActiveFactoryCode() === "water";
+  const cross = issueTo.startsWith("x:")
+    ? (() => {
+        const [, code, dept, user] = issueTo.split(":");
+        return { code, dept: dept as "quality_control" | "production", user: user || undefined };
+      })()
+    : null;
+  const [rawDept, rawPart] = issueTo.split(":") as [string, string | undefined];
+  const toDept: IssueDepartment | "" = cross
+    ? SITE_OF[cross.code]
+    : ((rawDept as IssueDepartment) ?? "");
+  const toUser = cross ? cross.user : rawPart || undefined;
+  const crossLabel = cross
+    ? `${FACTORY_SHORT[cross.code]} — ${ISSUE_DEPARTMENT_LABEL[cross.dept]}${
+        cross.user
+          ? ` — ${(everyone.data ?? []).find((r) => r.id === cross.user)?.full_name ?? ""}`
+          : ""
+      }`
+    : null;
   const [quantity, setQuantity] = useState(0);
   // Preforms are issued in bags; one with no bag size sets it here first.
   const [perBag, setPerBag] = useState<number | null>(material.pieces_per_bag);
@@ -2024,8 +2057,12 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
     setIssueTo(v);
     // QC takes stock for testing and other sites get a general issue, not
     // production use here.
-    const d = v.split(":")[0] as IssueDepartment;
-    setPurpose(d === "quality_control" || ISSUE_SITES.includes(d) ? "general" : "production");
+    const d = v.split(":")[0] as IssueDepartment | "x";
+    setPurpose(
+      d === "x" || d === "quality_control" || ISSUE_SITES.includes(d as IssueDepartment)
+        ? "general"
+        : "production",
+    );
   };
   const toSite = !!toDept && ISSUE_SITES.includes(toDept);
   const [collectedBy, setCollectedBy] = useState("");
@@ -2068,7 +2105,8 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
           issued_to_department: toDept,
           issued_to_user: toUser || null,
           collected_by: toSite ? collectedBy.trim() || null : null,
-          lugbe_to: lugbeTo,
+          to_factory: cross?.code ?? null,
+          to_dept: cross?.dept ?? null,
           reason: reason || null,
           reference: reference || null,
         } as any,
@@ -2079,8 +2117,8 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
       toast.success(
         preformToQc
           ? "Issued to Quality Control — waiting for her to accept it on Quality Control → Preforms"
-          : lugbeTo
-            ? `Issued to ${LUGBE_TO_LABEL[lugbeTo]}`
+          : crossLabel
+            ? `Issued to ${crossLabel}`
             : `Issued to ${toDept ? ISSUE_DEPARTMENT_LABEL[toDept] : "—"}`,
       );
       onDone();
@@ -2110,12 +2148,35 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
               <SelectValue placeholder="Who receives the stock?" />
             </SelectTrigger>
             <SelectContent>
+              {otherFactories.map((code) =>
+                (["quality_control", "production"] as const).map((d) => {
+                  const people = (everyone.data ?? []).filter(
+                    (r) => r.factory_code === code && r.department === d,
+                  );
+                  return (
+                    <SelectGroup key={`${code}-${d}`}>
+                      <SelectLabel>
+                        {FACTORY_SHORT[code]} Factory — {ISSUE_DEPARTMENT_LABEL[d]}
+                      </SelectLabel>
+                      {people.map((p) => (
+                        <SelectItem key={p.id} value={`x:${code}:${d}:${p.id}`}>
+                          {FACTORY_SHORT[code]} — {p.full_name}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={`x:${code}:${d}:`}>
+                        {FACTORY_SHORT[code]} — {ISSUE_DEPARTMENT_LABEL[d]} (department)
+                      </SelectItem>
+                    </SelectGroup>
+                  );
+                }),
+              )}
               <SelectGroup>
-                <SelectLabel>Other sites</SelectLabel>
-                {inKubwa &&
-                  (["quality_control", "production"] as const).map((t) => (
-                    <SelectItem key={t} value={`lugbe:${t}`}>
-                      {LUGBE_TO_LABEL[t]}
+                <SelectLabel>Jos (site)</SelectLabel>
+                {(everyone.data ?? [])
+                  .filter((r) => r.factory_code === "jos")
+                  .map((p) => (
+                    <SelectItem key={p.id} value={`jos:${p.id}`}>
+                      Jos — {p.full_name}
                     </SelectItem>
                   ))}
                 <SelectItem value="jos:">{ISSUE_DEPARTMENT_LABEL.jos}</SelectItem>

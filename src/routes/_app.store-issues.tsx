@@ -80,17 +80,19 @@ function StoreIssuesOrJugs() {
   );
 }
 
-type Department = "production" | "quality_control" | "preform_blowing" | "lugbe" | "jos" | "other";
+type Department =
+  "production" | "quality_control" | "preform_blowing" | "lugbe" | "jos" | "kubwa" | "other";
 const DEPARTMENT_LABEL: Record<Department, string> = {
   production: "Production",
   quality_control: "Quality Control",
   preform_blowing: "Preform Blowing",
   lugbe: "Lugbe",
   jos: "Jos",
+  kubwa: "Kubwa",
   other: "Other / not recorded",
 };
 // Recorded on the issue itself (issued_to_department).
-const RECORDED: string[] = ["production", "quality_control", "lugbe", "jos"];
+const RECORDED: string[] = ["production", "quality_control", "lugbe", "jos", "kubwa"];
 
 type MaterialInfo = {
   name: string;
@@ -212,7 +214,7 @@ function StoreIssuesPage() {
         : preform
           ? (PREFORM_STATUS[preform.status] ?? preform.status)
           : // Lugbe / Jos: no confirmation -- out of the Store when issued.
-            department === "lugbe" || department === "jos"
+            department === "lugbe" || department === "jos" || department === "kubwa"
             ? "Issued — deducted from Store"
             : null;
     return {
