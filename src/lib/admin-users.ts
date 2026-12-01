@@ -393,7 +393,33 @@ const signUpInput = z.object({
   phone: z.string().trim().max(30).optional(),
   department: z.string().trim().max(60).optional(),
   role_requested: z.string().trim().min(1, "Select the role you're requesting").max(60),
+  // The factory the person works in (user, 2026-12-01): Kubwa, Lugbe or Jos.
+  factory_id: z.string().uuid("Select your factory").optional(),
 });
+
+// Factories a new account can be created in, for the sign-up page (before
+// sign-in, so read with the server key rather than relying on what an anonymous
+// visitor may read). Kubwa (code "water") first.
+const SIGNUP_FACTORY_CODES = ["water", "lugbe", "jos"];
+export type SignUpFactory = { id: string; name: string };
+export const signUpFactories = createServerFn({ method: "GET" }).handler(
+  async (): Promise<SignUpFactory[]> => {
+    let admin: ReturnType<typeof createAdminClient>;
+    try {
+      admin = createAdminClient();
+    } catch {
+      return [];
+    }
+    const { data } = await admin
+      .from("factories")
+      .select("id,code,name")
+      .in("code", SIGNUP_FACTORY_CODES);
+    return (data ?? [])
+      .slice()
+      .sort((a, b) => SIGNUP_FACTORY_CODES.indexOf(a.code) - SIGNUP_FACTORY_CODES.indexOf(b.code))
+      .map((f) => ({ id: f.id, name: f.name }));
+  },
+);
 
 export type PublicSignUpResult = { ok: true } | { ok: false; error: string };
 
@@ -448,6 +474,18 @@ export const publicSignUp = createServerFn({ method: "POST" })
       return { ok: false, error: "Select a valid role" };
     }
 
+    // The chosen factory becomes the account's requested / home factory
+    // (handle_new_user), and approve_user gives the role in it. None = Kubwa.
+    if (data.factory_id) {
+      const { data: factory } = await admin
+        .from("factories")
+        .select("id")
+        .eq("id", data.factory_id)
+        .in("code", SIGNUP_FACTORY_CODES)
+        .maybeSingle();
+      if (!factory) return { ok: false, error: "Select a valid factory" };
+    }
+
     const { error } = await admin.auth.admin.createUser({
       email: data.email,
       password: data.password,
@@ -458,6 +496,7 @@ export const publicSignUp = createServerFn({ method: "POST" })
         phone: data.phone || undefined,
         department: data.department || undefined,
         role_requested: data.role_requested,
+        requested_factory_id: data.factory_id || undefined,
       },
     });
     if (error) return { ok: false, error: error.message };

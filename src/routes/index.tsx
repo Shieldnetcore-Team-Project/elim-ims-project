@@ -2,7 +2,12 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAllRoles, type Role } from "@/lib/permissions";
-import { publicSignUp, type PublicSignUpResult } from "@/lib/admin-users";
+import {
+  publicSignUp,
+  signUpFactories,
+  type PublicSignUpResult,
+  type SignUpFactory,
+} from "@/lib/admin-users";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -129,6 +134,14 @@ function Landing() {
   const [suPhone, setSuPhone] = useState("");
   const [suDepartment, setSuDepartment] = useState("");
   const [suRole, setSuRole] = useState<Role | "">("");
+  // Which factory the new account works in (2026-12-01).
+  const [suFactory, setSuFactory] = useState("");
+  const [factories, setFactories] = useState<SignUpFactory[]>([]);
+  useEffect(() => {
+    signUpFactories()
+      .then(setFactories)
+      .catch(() => setFactories([]));
+  }, []);
   const [suPassword, setSuPassword] = useState("");
   const [suConfirmPassword, setSuConfirmPassword] = useState("");
 
@@ -191,6 +204,7 @@ function Landing() {
     e.preventDefault();
     if (suPassword !== suConfirmPassword) return toast.error("Passwords don't match");
     if (!suRole) return toast.error("Select the role you're requesting");
+    if (factories.length > 0 && !suFactory) return toast.error("Select your factory");
 
     // Created server-side so no confirmation email is sent (Supabase's built-in
     // mailer caps those at a few an hour). The account starts 'pending' until an
@@ -207,6 +221,7 @@ function Landing() {
           phone: suPhone || undefined,
           department: suDepartment || undefined,
           role_requested: suRole,
+          factory_id: suFactory || undefined,
         },
       });
     } catch {
@@ -378,6 +393,24 @@ function Landing() {
                       />
                     </div>
                   </div>
+
+                  {factories.length > 0 && (
+                    <div className="space-y-1">
+                      <Label className={FIELD_LABEL}>Factory</Label>
+                      <Select value={suFactory} onValueChange={setSuFactory}>
+                        <SelectTrigger className={FIELD}>
+                          <SelectValue placeholder="Select your factory" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {factories.map((f) => (
+                            <SelectItem key={f.id} value={f.id}>
+                              {f.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   <div className="space-y-1">
                     <Label className={FIELD_LABEL}>Role requested</Label>
