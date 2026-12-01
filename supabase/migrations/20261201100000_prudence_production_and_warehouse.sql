@@ -59,6 +59,16 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
 $$;
 REVOKE ALL ON FUNCTION public._may_accept_own_release(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
+-- For the screen (2026-12-01): may the signed-in person accept releases they
+-- made themselves in this factory? Shows Prudence the Accept / Refuse buttons
+-- on her own releases (the database checks again when she accepts).
+CREATE OR REPLACE FUNCTION public.my_release_self_accept(p_factory uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $f$
+  SELECT EXISTS (SELECT 1 FROM release_self_accept s WHERE s.user_id = auth.uid() AND s.factory_id = p_factory);
+$f$;
+REVOKE ALL ON FUNCTION public.my_release_self_accept(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.my_release_self_accept(uuid) TO authenticated;
+
 -- 2. Prudence ---------------------------------------------------------------
 DO $$
 DECLARE

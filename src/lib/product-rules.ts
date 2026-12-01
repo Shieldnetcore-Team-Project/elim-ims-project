@@ -1,3 +1,4 @@
+import { useFactoryId } from "@/lib/use-factory";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -34,14 +35,33 @@ export const acceptsOwnRelease = (patterns: RegExp[], name: string) =>
 // Gideon does the whole sachet run alone). A person with no rules is not
 // "assigned", so this can't use the matcher above. accept_production_release
 // makes the same check (_may_accept_own_release, 20261109100000).
+// Someone who is both Production and Warehouse in a factory (Prudence in
+// Lugbe, 2026-12-01) may accept every release they made there
+// (release_self_accept / my_release_self_accept, 20261201100000).
+export async function fetchMayAcceptAllOwn(factoryId: string | undefined): Promise<boolean> {
+  if (!factoryId) return false;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
+  const { data, error } = await (supabase.rpc as any)("my_release_self_accept", {
+    p_factory: factoryId,
+  });
+  return !error && data === true;
+}
+
 export function useMayAcceptOwnRelease(): (productName: string) => boolean {
   const q = useQuery({
     queryKey: ["my-product-patterns"],
     queryFn: fetchMyProductPatterns,
     staleTime: 60_000,
   });
+  const { data: factoryId } = useFactoryId();
+  const all = useQuery({
+    queryKey: ["my-release-self-accept", factoryId],
+    enabled: !!factoryId,
+    queryFn: () => fetchMayAcceptAllOwn(factoryId),
+    staleTime: 60_000,
+  });
   const patterns = q.data ?? [];
-  return (name: string) => acceptsOwnRelease(patterns, name);
+  return (name: string) => all.data === true || acceptsOwnRelease(patterns, name);
 }
 
 // Assigned to dispensers by name (Gideon). A person with no rules is not

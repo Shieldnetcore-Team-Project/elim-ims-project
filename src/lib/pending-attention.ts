@@ -4,7 +4,12 @@ import { usePermissions, useIsSuperAdmin } from "@/lib/permissions";
 import { useRealtimeInvalidate } from "@/lib/realtime";
 import { useFactoryId } from "@/lib/use-factory";
 import { useActiveFactoryCode } from "@/lib/factory-store";
-import { acceptsOwnRelease, fetchMyProductPatterns, handlesProduct } from "@/lib/product-rules";
+import {
+  acceptsOwnRelease,
+  fetchMyProductPatterns,
+  fetchMayAcceptAllOwn,
+  handlesProduct,
+} from "@/lib/product-rules";
 
 // The approval queues (the Approval Center page itself was removed on
 // 2026-11-03) as lightweight counts, so the same "what's
@@ -177,6 +182,7 @@ export function usePendingAttention() {
         .eq("status", "pending");
       if (error) return { count: null, error };
       const patterns = await fetchMyProductPatterns();
+      const allOwn = await fetchMayAcceptAllOwn(f);
       const rows = (data ?? []) as unknown as {
         released_by: string | null;
         products: { name: string } | null;
@@ -185,7 +191,7 @@ export function usePendingAttention() {
         const name = r.products?.name ?? "";
         return (
           handlesProduct(patterns, name) &&
-          (r.released_by !== uid || acceptsOwnRelease(patterns, name))
+          (r.released_by !== uid || allOwn || acceptsOwnRelease(patterns, name))
         );
       }).length;
       return { count, error: null };
