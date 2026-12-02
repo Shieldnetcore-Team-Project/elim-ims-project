@@ -1,6 +1,12 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { drawLogoHeader, pdfMoney, type PdfAction } from "./pdf";
+import {
+  centredCompanyHeader,
+  drawCentredCompany,
+  drawLogoHeader,
+  pdfMoney,
+  type PdfAction,
+} from "./pdf";
 import type {
   CustomerReportRow,
   CustomerStatement,
@@ -25,17 +31,26 @@ const HEAD: [number, number, number] = [30, 41, 59];
 async function letterhead(doc: jsPDF, company: Company, title: string, lines: string[]) {
   const pageW = doc.internal.pageSize.getWidth();
   const right = pageW - 40;
-  const top = await drawLogoHeader(doc, company.logo_url, 44, 80, 30);
-  doc.setFontSize(14);
-  doc.setFont("helvetica", "bold");
-  doc.text(company.name, 40, top);
+  let top = await drawLogoHeader(doc, company.logo_url, 44, 80, 30);
+  // Lugbe: name and address centred across the top, the rest under them.
+  const centred = centredCompanyHeader(company);
+  if (centred) {
+    doc.setFont("helvetica", "normal");
+    top = drawCentredCompany(doc, company.name, company.address, top, 14, 8, true) + 12;
+  } else {
+    doc.setFontSize(14);
+    doc.setFont("helvetica", "bold");
+    doc.text(company.name, 40, top);
+  }
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   // Company address wraps within the left half so it never runs into the
   // statement details on the right (user, 2026-10-30).
   const leftW = pageW / 2 - 50;
   const leftLines: string[] = [
-    ...(company.address ? (doc.splitTextToSize(company.address, leftW) as string[]) : []),
+    ...(company.address && !centred
+      ? (doc.splitTextToSize(company.address, leftW) as string[])
+      : []),
     ...(company.phone ? [company.phone] : []),
   ];
   leftLines.forEach((l, i) => doc.text(l, 40, top + 12 + i * 10));

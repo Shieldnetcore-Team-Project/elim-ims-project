@@ -1,5 +1,5 @@
 import jsPDF from "jspdf";
-import { resolveLogo, type PdfAction } from "./pdf";
+import { centredCompanyHeader, drawCentredCompany, resolveLogo, type PdfAction } from "./pdf";
 
 // The A4 invoice for marketer and distributor sales, drawn to match the
 // company's own printed invoice:
@@ -86,23 +86,37 @@ export async function generateDistributorInvoicePdf(
 
   // ------------------------------------------------------- letterhead (left)
   let y = M + 26;
-  doc.setFontSize(28);
-  for (const ln of doc.splitTextToSize(
-    (data.company.name || "Company").toUpperCase(),
-    contentW,
-  ) as string[]) {
-    doc.text(ln, M, y);
-    y += 28;
-  }
-  y -= 10;
-  doc.setFontSize(11);
-  if (data.company.address) {
-    for (const ln of doc.splitTextToSize(data.company.address, contentW * 0.66) as string[]) {
+  if (centredCompanyHeader(data.company)) {
+    // Lugbe: name and address centred across the top; contact stays left.
+    y = drawCentredCompany(
+      doc,
+      (data.company.name || "Company").toUpperCase(),
+      data.company.address,
+      y,
+      28,
+      11,
+    );
+    doc.setFontSize(11);
+    y += 8;
+  } else {
+    doc.setFontSize(28);
+    for (const ln of doc.splitTextToSize(
+      (data.company.name || "Company").toUpperCase(),
+      contentW,
+    ) as string[]) {
       doc.text(ln, M, y);
-      y += 14;
+      y += 28;
     }
+    y -= 10;
+    doc.setFontSize(11);
+    if (data.company.address) {
+      for (const ln of doc.splitTextToSize(data.company.address, contentW * 0.66) as string[]) {
+        doc.text(ln, M, y);
+        y += 14;
+      }
+    }
+    y += 18;
   }
-  y += 18;
   const contactTop = y;
   for (const ln of [
     data.company.phone && `Tel: ${data.company.phone}`,

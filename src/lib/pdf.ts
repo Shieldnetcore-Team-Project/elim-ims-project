@@ -130,6 +130,44 @@ export async function drawLogoHeader(
   return baseTop + h + 10;
 }
 
+// Lugbe Factory (user, 2026-12-02): on its receipts, invoices and statements
+// the company name and address sit centred across the top of the page; the
+// contact and the document's own details keep their places, under them.
+// Lugbe is known by the address on its Settings row; Kubwa's documents keep
+// their layout.
+export const centredCompanyHeader = (c: { address?: string | null } | null | undefined) =>
+  /lugbe/i.test(c?.address ?? "");
+
+// Draws the name, then the address (wrapped), centred from y in the current
+// font; returns the y under them.
+export function drawCentredCompany(
+  doc: jsPDF,
+  name: string,
+  address: string | null | undefined,
+  y: number,
+  nameSize: number,
+  addressSize: number,
+  boldName = false,
+): number {
+  const W = doc.internal.pageSize.getWidth();
+  const font = doc.getFont().fontName;
+  if (boldName) doc.setFont(font, "bold");
+  doc.setFontSize(nameSize);
+  for (const ln of doc.splitTextToSize(name, W - 80) as string[]) {
+    doc.text(ln, W / 2, y, { align: "center" });
+    y += nameSize + 2;
+  }
+  if (boldName) doc.setFont(font, "normal");
+  doc.setFontSize(addressSize);
+  if (address) {
+    for (const ln of doc.splitTextToSize(address, W - 160) as string[]) {
+      doc.text(ln, W / 2, y, { align: "center" });
+      y += addressSize + 4;
+    }
+  }
+  return y;
+}
+
 // ---------------------------------------------------------------------------
 // The factory letterhead every printed REPORT uses (user, 2026-11-16 for QC /
 // Warehouse / Production; 2026-11-17 "change all report printing color and
@@ -724,11 +762,16 @@ export async function generateReceiptPdf(
   // A4 (standard office printer paper) so the receipt fills the printout.
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const currency = opts.currency ?? "NGN";
-  const top = await drawLogoHeader(doc, opts.company.logo_url, 50);
-  doc.setFontSize(16);
-  doc.text(opts.company.name, 40, top);
+  let top = await drawLogoHeader(doc, opts.company.logo_url, 50);
+  if (centredCompanyHeader(opts.company)) {
+    top = drawCentredCompany(doc, opts.company.name, opts.company.address, top, 16, 10) + 14;
+  } else {
+    doc.setFontSize(16);
+    doc.text(opts.company.name, 40, top);
+    doc.setFontSize(10);
+    if (opts.company.address) doc.text(opts.company.address, 40, top + 16);
+  }
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 16);
   if (opts.company.phone) doc.text(opts.company.phone, 40, top + 30);
 
   doc.setFontSize(18);
@@ -910,11 +953,16 @@ export async function generateDebtStatementPdf(opts: {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const currency = opts.currency ?? "NGN";
 
-  const top = await drawLogoHeader(doc, opts.company.logo_url, 50);
-  doc.setFontSize(18);
-  doc.text(opts.company.name, 40, top);
+  let top = await drawLogoHeader(doc, opts.company.logo_url, 50);
+  if (centredCompanyHeader(opts.company)) {
+    top = drawCentredCompany(doc, opts.company.name, opts.company.address, top, 18, 10) + 16;
+  } else {
+    doc.setFontSize(18);
+    doc.text(opts.company.name, 40, top);
+    doc.setFontSize(10);
+    if (opts.company.address) doc.text(opts.company.address, 40, top + 18);
+  }
   doc.setFontSize(10);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 18);
   if (opts.company.phone) doc.text(opts.company.phone, 40, top + 32);
 
   doc.setFontSize(20);
@@ -1748,11 +1796,16 @@ export async function generateCustomerStatementPdf(
   const pageW = doc.internal.pageSize.getWidth();
   const right = pageW - 40;
 
-  const top = await drawLogoHeader(doc, opts.company.logo_url, 44);
-  doc.setFontSize(16);
-  doc.text(opts.company.name, 40, top);
+  let top = await drawLogoHeader(doc, opts.company.logo_url, 44);
+  if (centredCompanyHeader(opts.company)) {
+    top = drawCentredCompany(doc, opts.company.name, opts.company.address, top, 16, 9) + 14;
+  } else {
+    doc.setFontSize(16);
+    doc.text(opts.company.name, 40, top);
+    doc.setFontSize(9);
+    if (opts.company.address) doc.text(opts.company.address, 40, top + 14);
+  }
   doc.setFontSize(9);
-  if (opts.company.address) doc.text(opts.company.address, 40, top + 14);
   if (opts.company.phone) doc.text(opts.company.phone, 40, top + 26);
 
   doc.setFontSize(18);
