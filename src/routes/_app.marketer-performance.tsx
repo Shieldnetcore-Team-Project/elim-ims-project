@@ -23,6 +23,7 @@ import { money, num } from "@/lib/format";
 import { exportCsv } from "@/lib/export";
 import { useRealtimeInvalidate } from "@/lib/realtime";
 import { Award, Banknote, Download, Package, TrendingUp } from "lucide-react";
+import { lagosDay } from "@/lib/dates";
 
 // Marketer performance and monthly target-based commission.
 export const Route = createFileRoute("/_app/marketer-performance")({
@@ -82,7 +83,7 @@ type TierCommissionRow = {
   commission: number;
 };
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = lagosDay;
 const monthStart = () => {
   const d = new Date();
   return iso(new Date(d.getFullYear(), d.getMonth(), 1));

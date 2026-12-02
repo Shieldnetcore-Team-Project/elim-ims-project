@@ -19,6 +19,7 @@ import {
 import { Dialog } from "@/components/ui/dialog";
 import { SaleAdjustDialog } from "./sale-adjust-dialog";
 import { Loader2, Percent } from "lucide-react";
+import { todayLagos } from "@/lib/dates";
 
 const METHODS = ["cash", "transfer", "pos", "card", "cheque"] as const;
 
@@ -50,7 +51,7 @@ export function CustomerPaymentDialog({
   const [amount, setAmount] = useState(Math.max(owed, 0));
   const [adjusting, setAdjusting] = useState(false);
   const [method, setMethod] = useState<(typeof METHODS)[number]>("cash");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [remarks, setRemarks] = useState("");
   // One key per dialog: a double-click replays the first result.
   const [idempotencyKey] = useState(() => crypto.randomUUID());

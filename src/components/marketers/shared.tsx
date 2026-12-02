@@ -32,6 +32,7 @@ import {
   periodRange,
   type PeriodKey,
 } from "@/lib/marketer-accounts";
+import { todayLagos } from "@/lib/dates";
 
 // ------------------------------------------------------------- period pick ---
 
@@ -302,7 +303,7 @@ export function InvoicePaymentDialog({
   const qc = useQueryClient();
   const [amount, setAmount] = useState(owed > 0 ? String(owed) : "");
   const [method, setMethod] = useState<(typeof METHODS)[number]>("cash");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [reference, setReference] = useState("");
   const [byRep, setByRep] = useState(!!repId);
   const [key] = useState(() => crypto.randomUUID());

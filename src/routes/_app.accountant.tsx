@@ -65,6 +65,7 @@ import {
 import { PostingDiscountButton } from "@/components/accounting/posting-discount-dialog";
 import { useCanDiscountPostings } from "@/lib/posting-discount";
 import { saleLineName } from "@/lib/sale-line-name";
+import { monthStartLagos, todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/accountant")({
   head: () => ({
@@ -416,11 +417,8 @@ function groupByParty(list: Activity[]): Activity[] {
   return out;
 }
 
-const startOfToday = () => new Date().toISOString().slice(0, 10);
-const startOfMonth = () => {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
-};
+const startOfToday = todayLagos;
+const startOfMonth = monthStartLagos;
 
 const statusVariant = (s: string): "default" | "secondary" | "outline" | "destructive" => {
   if (["posted", "confirmed", "approved", "paid"].includes(s)) return "default";

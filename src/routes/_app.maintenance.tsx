@@ -91,6 +91,7 @@ import { RequestDeleteDialog } from "@/components/shared/request-delete-dialog";
 import { RefId } from "@/components/shared/ref-id";
 import { SearchBox } from "@/components/shared/search-box";
 import { matchesSearch, useSearchQuery } from "@/lib/search";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/maintenance")({
   head: () => ({ meta: [{ title: "Maintenance — FMIS" }, { name: "robots", content: "noindex" }] }),
@@ -208,7 +209,7 @@ const emptyRequestForm = {
 };
 
 const emptyPurchaseForm = () => ({
-  purchase_date: new Date().toISOString().slice(0, 10),
+  purchase_date: todayLagos(),
   part_id: "",
   item_description: "",
   quantity: "1",

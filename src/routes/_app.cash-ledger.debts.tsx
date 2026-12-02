@@ -56,6 +56,7 @@ import {
 import { generateReceiptPdf, generateDebtStatementPdf } from "@/lib/pdf";
 import { saleLineName } from "@/lib/sale-line-name";
 import { CustomerProfileDialog, type Customer } from "@/routes/_app.customers";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/cash-ledger/debts")({
   head: () => ({
@@ -280,7 +281,7 @@ export function DebtsPage() {
           logo_url: settings.data?.logo_url,
         },
         receipt_number: res.receipt_number,
-        payment_date: new Date().toISOString().slice(0, 10),
+        payment_date: todayLagos(),
         customer_name: input.debt.customers?.name,
         invoice_number: input.debt.sales?.invoice_number,
         amount: input.amount,

@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Plus, Trash2 } from "lucide-react";
+import { todayLagos } from "@/lib/dates";
 
 type GiftProduct = {
   id: string;
@@ -60,7 +61,7 @@ export function ChairmansGiftDialog({
       return (data ?? []) as GiftProduct[];
     },
   });
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [recipient, setRecipient] = useState("");
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<GiftLine[]>([{ product_id: "", quantity: 0 }]);

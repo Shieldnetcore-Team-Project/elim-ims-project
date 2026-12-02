@@ -93,6 +93,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { daysAgoLagos } from "@/lib/dates";
 
 // One marketer's account: Marketer Management → Marketer Profile. Every figure
 // is read live from the marketer RPCs (see lib/marketer-accounts.ts).
@@ -1117,11 +1118,7 @@ function SalesTab({
 function StockTab({ repId, access }: { repId: string; access: Access }) {
   const qc = useQueryClient();
   const today = todayYmd();
-  const [from, setFrom] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 13);
-    return d.toISOString().slice(0, 10);
-  });
+  const [from, setFrom] = useState(() => daysAgoLagos(13));
   const [to, setTo] = useState(today);
   const days = useMarketerDays(repId, from, to);
   const closes = useDayCloses(repId);

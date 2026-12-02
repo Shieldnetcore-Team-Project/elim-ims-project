@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { EndOfDayDialog } from "@/components/retail/end-of-day-dialog";
 import { ReportActions } from "@/components/shared/report-actions";
+import { lagosDay } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/retail-outlet")({
   head: () => ({
@@ -256,7 +257,7 @@ function RetailOutletPage() {
         .is("deleted_at", null)
         .order("created_at", { ascending: false })
         .limit(300);
-      if (from) q = q.gte("sale_date", from.toISOString().slice(0, 10));
+      if (from) q = q.gte("sale_date", lagosDay(from));
       const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as SaleRow[];

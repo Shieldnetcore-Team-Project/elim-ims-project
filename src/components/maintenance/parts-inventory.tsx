@@ -55,6 +55,7 @@ import {
   type MovementRow,
   type PartRow,
 } from "./shared";
+import { todayLagos } from "@/lib/dates";
 
 type StockType = "received" | "purchased" | "issued" | "returned" | "adjustment";
 
@@ -75,7 +76,7 @@ const emptyStockForm = () => ({
   movement_type: "purchased" as StockType,
   quantity: "",
   unit_cost: "",
-  movement_date: new Date().toISOString().slice(0, 10),
+  movement_date: todayLagos(),
   source: "",
   reference: "",
   notes: "",

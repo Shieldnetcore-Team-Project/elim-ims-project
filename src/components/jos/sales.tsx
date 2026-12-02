@@ -47,6 +47,7 @@ import {
   type Line,
 } from "./kit";
 import { useItemName } from "./store";
+import { lagosDay } from "@/lib/dates";
 
 export type Sale = {
   id: string;
@@ -1327,7 +1328,7 @@ const isoWeek = (d: string) => {
   const t = new Date(d + "T00:00:00");
   const day = (t.getDay() + 6) % 7;
   t.setDate(t.getDate() - day);
-  return t.toISOString().slice(0, 10);
+  return lagosDay(t);
 };
 
 export function SalesReportsPage() {

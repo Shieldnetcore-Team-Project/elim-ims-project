@@ -255,10 +255,15 @@ async function fetchReport(
     return { columns: ITEMS_SOLD_COLUMNS, rows: itemsSoldRows(itemsSold), itemsSold };
   }
 
+  // A *_date column is a calendar day: compare it with the local day, not the
+  // UTC instant -- "2026-11-30T23:00:00Z" (1 Dec, 00:00 Lagos) reads as
+  // 30 Nov there and pulled the day before into the report (2026-12-02).
+  const bound = (v: string) =>
+    dateField.endsWith("_date") ? format(new Date(v), "yyyy-MM-dd") : v;
   const applyRange = <T,>(q: T): T => {
     let query = q as any;
-    if (start) query = query.gte(dateField, start);
-    if (end) query = query.lte(dateField, end);
+    if (start) query = query.gte(dateField, bound(start));
+    if (end) query = query.lte(dateField, bound(end));
     return query;
   };
 

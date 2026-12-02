@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useResolvedFactoryCode } from "@/lib/factory-store";
 import { getFactoryIdByCode } from "@/lib/factories";
+import { daysAgoLagos, todayLagos } from "@/lib/dates";
 
 // Jos Factory workspace (2026-11-29). Its records live in the jos_* tables
 // (20261129100000_jos_factory_module.sql): every row carries factory_id, RLS
@@ -191,12 +192,8 @@ export function useJosNames() {
   return (id: string | null | undefined) => (id ? (map.get(id) ?? "—") : "—");
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
-export const daysAgo = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
-};
+export const today = todayLagos;
+export const daysAgo = daysAgoLagos;
 export const monthStart = () => today().slice(0, 8) + "01";
 export const newClientRef = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto

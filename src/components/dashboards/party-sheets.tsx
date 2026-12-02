@@ -33,6 +33,7 @@ import {
   type PartySheet,
   type SheetRow,
 } from "@/lib/marketer-sales-sheet";
+import { todayLagos } from "@/lib/dates";
 
 const num = (v: number) =>
   v === 0 ? "-" : new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(v);
@@ -47,7 +48,7 @@ type Totals = Omit<SheetRow, "day">;
 // summary page, then one sheet per party shown.
 export function PartySheetsCard({ factoryId }: { factoryId: string }) {
   const settings = useFactorySettings(factoryId);
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => todayLagos().slice(0, 7));
   const [kind, setKind] = useState<PartyKind | "all">("all");
   const [party, setParty] = useState("all");
   const [y, m] = month.split("-").map(Number);

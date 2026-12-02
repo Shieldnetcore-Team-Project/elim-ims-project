@@ -43,6 +43,7 @@ import { RestockButton } from "@/components/warehouse/restock-dialog";
 import { WarehouseProductsReportButton } from "@/components/warehouse/products-report";
 import { ReportActions } from "@/components/shared/report-actions";
 import { FINISHED_PRODUCT_NAMES } from "@/components/shared/product-name-select";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/inventory")({
   head: () => ({
@@ -185,7 +186,7 @@ function InventoryOverviewPage() {
     },
   });
   const giftSummary = useMemo(() => {
-    const thisMonth = new Date().toISOString().slice(0, 7);
+    const thisMonth = todayLagos().slice(0, 7);
     const rows = gifts.data ?? [];
     return {
       value: rows.reduce((t, g) => t + Number(g.total_value), 0),

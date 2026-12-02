@@ -61,6 +61,7 @@ import {
 } from "@/components/ui/table";
 import { ArrowLeft, Check, FileDown, Pencil, Printer, Repeat, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
+import { todayLagos } from "@/lib/dates";
 
 // Marketer Profile → Customer Accounts → Customer Details: one customer's
 // whole account from their first recorded transaction — what they bought (at
@@ -1022,7 +1023,7 @@ function NotesTab({ customerId }: { customerId: string }) {
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLagos();
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
       <Card className="rounded-2xl">

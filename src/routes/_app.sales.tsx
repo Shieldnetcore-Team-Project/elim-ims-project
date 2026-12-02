@@ -76,6 +76,7 @@ import { ApprovalHistory } from "@/components/workflow/approval-history";
 import { requestDelete } from "@/lib/request-delete";
 import { RequestDeleteDialog } from "@/components/shared/request-delete-dialog";
 import { QuickAddProductDialog, ADD_NEW_ITEM } from "@/components/shared/quick-add-item";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/sales")({
   head: () => ({
@@ -1749,9 +1750,7 @@ export function PosDialog({
   });
 
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [saleDate, setSaleDate] = useState<string>(
-    () => editingSale?.sale_date ?? new Date().toISOString().slice(0, 10),
-  );
+  const [saleDate, setSaleDate] = useState<string>(() => editingSale?.sale_date ?? todayLagos());
   const [customerId, setCustomerId] = useState<string>(
     editingSale?.customer_id ?? presetCustomerId ?? "walkin",
   );

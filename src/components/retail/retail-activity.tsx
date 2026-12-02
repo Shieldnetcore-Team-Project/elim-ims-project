@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { Printer, Search } from "lucide-react";
 import { RetailWarehousePostings } from "./warehouse-postings";
+import { lagosDay } from "@/lib/dates";
 
 // Retail › All activity (user, 2026-11-02): everything at the Retail Shop --
 // postings from the Warehouse, sales, customer returns, later payments,
@@ -56,7 +57,7 @@ type Range = "day" | "week" | "month" | "custom";
 const shift = (d: string, days: number) => {
   const x = new Date(`${d}T12:00:00`);
   x.setDate(x.getDate() + days);
-  return x.toISOString().slice(0, 10);
+  return lagosDay(x);
 };
 
 export function RetailActivity({ outletId, date }: { outletId: string; date: string }) {

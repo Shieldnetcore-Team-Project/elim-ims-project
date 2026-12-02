@@ -39,6 +39,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ReportActions } from "@/components/shared/report-actions";
+import { todayLagos } from "@/lib/dates";
 
 // Credit sales: every approved sale that wasn't fully paid becomes a debt
 // (approve_sale). This lists them with their terms -- due date from the
@@ -79,7 +80,7 @@ type CreditRow = {
 
 type Status = "paid" | "partial" | "unpaid" | "overdue" | "written_off";
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => todayLagos();
 
 function statusOf(r: CreditRow): Status {
   if (r.writeoff_status === "posted") return "written_off";

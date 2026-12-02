@@ -84,6 +84,7 @@ import { CorrectReturnDialog } from "@/components/warehouse/correct-return-dialo
 import { PostingDiscountButton } from "@/components/accounting/posting-discount-dialog";
 import { useCanDiscountPostings } from "@/lib/posting-discount";
 import { CorrectionDateReason } from "@/components/warehouse/correct-posting";
+import { todayLagos } from "@/lib/dates";
 
 // The Distribution page moved to the Accountant page (user, 2026-11-02):
 // Reps & outlets and Cash remitted are its tabs there; dispatches are
@@ -794,7 +795,7 @@ function NewDispatchDialog({
   const repId = fixedRepId ?? pickedRepId;
   const holderLabel =
     kind === "outlet" ? "Retail shop" : kind === "rep" ? "Marketer" : "Rep / outlet";
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [notes, setNotes] = useState(
     carryReturn ? `Carried over from return ${carryReturn.return_number}` : "",
   );
@@ -2171,7 +2172,7 @@ function LogReturnDialog({
   // A lone rep (opened for one marketer) is preselected. The date can be set
   // back, e.g. to yesterday, for goods returned unsold from that day.
   const [repId, setRepId] = useState(reps.length === 1 ? reps[0].id : "");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<Line[]>([{ product_id: "", quantity: 0 }]);
 
@@ -2541,7 +2542,7 @@ export function RemittanceDialog({
   const [repId, setRepId] = useState(presetRepId);
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState("cash");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [remarks, setRemarks] = useState(presetRemarks);
 
   const submit = useMutation({
@@ -3903,7 +3904,7 @@ function RepPerformanceCard({
     ["sales", "sales_returns", "rep_remittances", "stock_dispatches", "rep_returns", "sales_reps"],
     [["marketer-performance"], ["marketer-tier-commission"]],
   );
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLagos();
   const pFrom = from || `${today.slice(0, 8)}01`;
   const pTo = to || today;
   const perf = useQuery({
@@ -4154,7 +4155,7 @@ function RepCustomersCard({
     },
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLagos();
   const overdueOf = (r: RepInvoice) =>
     Number(r.outstanding) > 0 && r.due_date && r.due_date < today ? Number(r.outstanding) : 0;
 
@@ -4930,7 +4931,7 @@ function RecordCustomerSaleDialog({
   onDone: () => void;
 }) {
   const qc = useQueryClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLagos();
   type Line = {
     product_id: string;
     quantity: number;

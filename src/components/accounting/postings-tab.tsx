@@ -41,6 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { CheckCircle2, HandCoins, Loader2, Printer, Search, X } from "lucide-react";
+import { lagosDay } from "@/lib/dates";
 
 export type Posting = {
   kind: "marketer" | "retail" | "distributor" | "chairmans_gift";
@@ -89,8 +90,6 @@ const statusVariant = (s: string): "default" | "secondary" | "outline" | "destru
 // were approved on the Sales page and aren't waiting on Accounts.
 const POSTED_AT_ONCE_FROM = new Date("2026-10-29T00:00:00+01:00");
 
-// Lagos calendar day, YYYY-MM-DD.
-const lagosDay = (d: Date) => new Date(d.getTime() + 60 * 60_000).toISOString().slice(0, 10);
 // The list opens on everything since the system went live (stock migrated
 // 30 Oct 2026), at most a year back -- accounting_postings_between's limit.
 // It used to read only the newest 500 postings, so in a busy factory (Kubwa)

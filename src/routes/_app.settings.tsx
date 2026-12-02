@@ -44,6 +44,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { ProductForm, type ProductFormProduct } from "@/components/products/product-form";
 import { money } from "@/lib/format";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/settings")({
   head: () => ({
@@ -638,7 +639,7 @@ function BackupRestoreCard({ factoryId }: { factoryId: string }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `fmis-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `fmis-backup-${todayLagos()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Backup downloaded");

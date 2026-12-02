@@ -39,6 +39,7 @@ import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { Plus, Printer, FileDown, Wallet, Check, X, Send, Ban, Undo2 } from "lucide-react";
 import { generatePayslipPdf } from "@/lib/pdf";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/payroll")({
   head: () => ({
@@ -548,7 +549,7 @@ function ApprovePayrollDialog({ row, onDone }: { row: PayrollRow; onDone: () => 
 }
 
 function PostPayrollDialog({ row, onDone }: { row: PayrollRow; onDone: () => void }) {
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(todayLagos());
 
   const submit = useMutation({
     mutationFn: async () => {

@@ -50,6 +50,7 @@ import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { generateReceiptPdf } from "@/lib/pdf";
 import { logAudit } from "@/lib/audit";
+import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/cash-ledger/ledger")({
   head: () => ({
@@ -758,7 +759,7 @@ function NewPaymentDialog({
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [remarks, setRemarks] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
 
   const selectedSale = sales.find((s) => s.id === saleId);
 
@@ -1002,7 +1003,7 @@ function CashOutDialog({ factoryId, onDone }: { factoryId: string; onDone: () =>
 function TransactionForm({ factoryId, onDone }: { factoryId: string; onDone: () => void }) {
   const [type, setType] = useState<TxType>("receipt");
   const [category, setCategory] = useState("other_income");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayLagos());
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<PaymentMethod>("cash");

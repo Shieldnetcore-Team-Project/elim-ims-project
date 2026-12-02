@@ -48,6 +48,7 @@ import {
   useMaintenanceParts,
   type LogRow,
 } from "./shared";
+import { todayLagos } from "@/lib/dates";
 
 type VehicleOption = {
   id: string;
@@ -65,7 +66,7 @@ const emptyLogForm = () => ({
   description: "",
   vehicle_id: "",
   asset_name: "",
-  service_date: new Date().toISOString().slice(0, 10),
+  service_date: todayLagos(),
   performed_by: "",
   odometer: "",
   labour_cost: "",
@@ -242,11 +243,7 @@ export function MaintenanceLogTab({
                   <TableCell className="whitespace-nowrap">
                     {l.next_service_date ? (
                       <Badge
-                        variant={
-                          l.next_service_date <= new Date().toISOString().slice(0, 10)
-                            ? "destructive"
-                            : "outline"
-                        }
+                        variant={l.next_service_date <= todayLagos() ? "destructive" : "outline"}
                       >
                         {new Date(l.next_service_date).toLocaleDateString()}
                       </Badge>
