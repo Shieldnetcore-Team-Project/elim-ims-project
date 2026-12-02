@@ -32,7 +32,7 @@ BEGIN
     RAISE NOTICE '% is already removed -- nothing changed', v_ref;
     RETURN;
   END IF;
-  SELECT name INTO v_rep FROM sales_reps WHERE id = v_r.sales_rep_id;
+  SELECT full_name INTO v_rep FROM sales_reps WHERE id = v_r.sales_rep_id;
   IF v_rep IS NULL OR v_rep NOT ILIKE '%ezra%' THEN
     RAISE EXCEPTION '% belongs to %, not Ezra Daniel -- nothing changed', v_ref, COALESCE(v_rep, 'nobody');
   END IF;
