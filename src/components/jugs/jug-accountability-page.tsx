@@ -693,6 +693,69 @@ function JugsPanel({
   // The Retail Shop's empties, on their own (2026-11-10).
   onShopReturn?: () => void;
 }) {
+  return (
+    <div className="space-y-4">
+      {(onReceiveNew || onReceiveUnsold || onReturnEmpty) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {onReturnEmpty && (
+            <Button className="gap-2" onClick={onReturnEmpty}>
+              <Undo2 className="h-4 w-4" /> Return empty Dispenser Jugs
+            </Button>
+          )}
+          {onShopReturn && (
+            <Button variant="outline" className="gap-2" onClick={onShopReturn}>
+              <Undo2 className="h-4 w-4" /> Retail Shop empty jugs
+            </Button>
+          )}
+          {onReceiveNew && (
+            <Button className="gap-2" onClick={onReceiveNew}>
+              <PackageCheck className="h-4 w-4" /> Receive new jugs
+            </Button>
+          )}
+          {onReceiveUnsold && (
+            <Button variant="secondary" className="gap-2" onClick={onReceiveUnsold}>
+              <Undo2 className="h-4 w-4" /> Receive unsold dispensers
+            </Button>
+          )}
+        </div>
+      )}
+      <WarehouseJugsToQc factoryId={factoryId} />
+      {/* The per-jug-type figures (In circulation, Empty in Warehouse, ...) were
+          taken off (user, 2026-11-10): returned jugs go QC -> PM, not the Warehouse. */}
+      <JugMovementsCard
+        factoryId={factoryId}
+        from={from}
+        to={to}
+        typeId={typeId}
+        marketers={marketers}
+        productNames={productNames}
+        typeNames={typeNames}
+      />
+    </div>
+  );
+}
+
+// Every jug movement in the period (Store, QC, Production, Warehouse,
+// marketers, shop). Also on Store -> Jugs for Lugbe (user, 2026-12-02).
+export function JugMovementsCard({
+  factoryId,
+  from,
+  to,
+  typeId,
+  marketers,
+  productNames,
+  typeNames,
+  extra,
+}: {
+  factoryId: string;
+  from: string;
+  to: string;
+  typeId: string | null;
+  marketers: { id: string; name: string; code?: string | null }[];
+  productNames: Record<string, string>;
+  typeNames: Record<string, string>;
+  extra?: React.ReactNode;
+}) {
   const movements = useJugMovements(factoryId, from, to);
   const [q, setQ] = useState("");
   const [source, setSource] = useState("all");
@@ -730,112 +793,80 @@ function JugsPanel({
   });
 
   return (
-    <div className="space-y-4">
-      {(onReceiveNew || onReceiveUnsold || onReturnEmpty) && (
-        <div className="flex flex-wrap justify-end gap-2">
-          {onReturnEmpty && (
-            <Button className="gap-2" onClick={onReturnEmpty}>
-              <Undo2 className="h-4 w-4" /> Return empty Dispenser Jugs
-            </Button>
-          )}
-          {onShopReturn && (
-            <Button variant="outline" className="gap-2" onClick={onShopReturn}>
-              <Undo2 className="h-4 w-4" /> Retail Shop empty jugs
-            </Button>
-          )}
-          {onReceiveNew && (
-            <Button className="gap-2" onClick={onReceiveNew}>
-              <PackageCheck className="h-4 w-4" /> Receive new jugs
-            </Button>
-          )}
-          {onReceiveUnsold && (
-            <Button variant="secondary" className="gap-2" onClick={onReceiveUnsold}>
-              <Undo2 className="h-4 w-4" /> Receive unsold dispensers
-            </Button>
-          )}
-        </div>
-      )}
-      <WarehouseJugsToQc factoryId={factoryId} />
-      {/* The per-jug-type figures (In circulation, Empty in Warehouse, ...) were
-          taken off (user, 2026-11-10): returned jugs go QC -> PM, not the Warehouse. */}
-      <Card className="rounded-2xl">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-          <CardTitle>
-            Jug movements —{" "}
-            {from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`}
-          </CardTitle>
-          <div className="flex flex-wrap gap-2">
-            <Select value={source} onValueChange={setSource}>
-              <SelectTrigger className="w-52">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All movement types</SelectItem>
-                {Object.entries(SOURCE_LABEL).map(([k, v]) => (
-                  <SelectItem key={k} value={k}>
-                    {v}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                className="w-56 pl-8"
-                placeholder="Reference or marketer…"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Time</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Jug</TableHead>
-                <TableHead>From → To</TableHead>
-                <TableHead>Product</TableHead>
-                <TableHead>Reference</TableHead>
-                <TableHead className="text-right">Jugs</TableHead>
-                <TableHead>By</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {lines.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                    {movements.isLoading ? "Loading…" : "No movements."}
-                  </TableCell>
-                </TableRow>
-              )}
-              {lines.map((m) => (
-                <TableRow key={m.id}>
-                  <TableCell className="whitespace-nowrap text-xs">
-                    {fmtDateTime(m.created_at)}
-                  </TableCell>
-                  <TableCell className="text-xs">{SOURCE_LABEL[m.source] ?? m.source}</TableCell>
-                  <TableCell className="text-xs">{typeNames[m.container_type_id] ?? "—"}</TableCell>
-                  <TableCell className="text-xs">
-                    {holder(m.from_type, m.from_id)} → {holder(m.to_type, m.to_id)}
-                  </TableCell>
-                  <TableCell className="text-xs">
-                    {m.product_id ? (productNames[m.product_id] ?? "—") : "—"}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{m.reference ?? "—"}</TableCell>
-                  <TableCell className="text-right font-medium">{num(m.quantity)}</TableCell>
-                  <TableCell className="text-xs">
-                    {names.data?.[m.created_by ?? ""] ?? "—"}
-                  </TableCell>
-                </TableRow>
+    <Card className="rounded-2xl">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+        <CardTitle>
+          Jug movements — {from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`}
+        </CardTitle>
+        <div className="flex flex-wrap gap-2">
+          <Select value={source} onValueChange={setSource}>
+            <SelectTrigger className="w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All movement types</SelectItem>
+              {Object.entries(SOURCE_LABEL).map(([k, v]) => (
+                <SelectItem key={k} value={k}>
+                  {v}
+                </SelectItem>
               ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-    </div>
+            </SelectContent>
+          </Select>
+          <div className="relative">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              className="w-56 pl-8"
+              placeholder="Reference or marketer…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Time</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Jug</TableHead>
+              <TableHead>From → To</TableHead>
+              <TableHead>Product</TableHead>
+              <TableHead>Reference</TableHead>
+              <TableHead className="text-right">Jugs</TableHead>
+              <TableHead>By</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {lines.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                  {movements.isLoading ? "Loading…" : "No movements."}
+                </TableCell>
+              </TableRow>
+            )}
+            {lines.map((m) => (
+              <TableRow key={m.id}>
+                <TableCell className="whitespace-nowrap text-xs">
+                  {fmtDateTime(m.created_at)}
+                </TableCell>
+                <TableCell className="text-xs">{SOURCE_LABEL[m.source] ?? m.source}</TableCell>
+                <TableCell className="text-xs">{typeNames[m.container_type_id] ?? "—"}</TableCell>
+                <TableCell className="text-xs">
+                  {holder(m.from_type, m.from_id)} → {holder(m.to_type, m.to_id)}
+                </TableCell>
+                <TableCell className="text-xs">
+                  {m.product_id ? (productNames[m.product_id] ?? "—") : "—"}
+                </TableCell>
+                <TableCell className="font-mono text-xs">{m.reference ?? "—"}</TableCell>
+                <TableCell className="text-right font-medium">{num(m.quantity)}</TableCell>
+                <TableCell className="text-xs">{names.data?.[m.created_by ?? ""] ?? "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
   );
 }
 

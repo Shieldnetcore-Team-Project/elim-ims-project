@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Factory, Loader2, PackagePlus } from "lucide-react";
@@ -35,7 +35,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useJugLive, useJugMovements, useJugTypes } from "./api";
+import { useJugLive, useJugMovements, useJugTypes, useMarketers, useProductLinks } from "./api";
+import { JugMovementsCard } from "./jug-accountability-page";
+import { useActiveFactoryCode } from "@/lib/factory-store";
+import { DatePicker } from "@/components/shared/date-picker";
 import { ReceiveNewJugsDialog } from "./dialogs";
 import { WarehouseJugsToQc } from "@/components/qc/jug-handover";
 
@@ -59,6 +62,16 @@ export function StoreJugs() {
   // Jugs the Store issued straight to Production (20261104120000).
   const toProduction = (moves.data ?? []).filter((m) => m.source === "store_to_production");
   const [issuing, setIssuing] = useState(false);
+  // Lugbe only (user, 2026-12-02): every jug movement on this tab too.
+  const isLugbe = useActiveFactoryCode() === "lugbe";
+  const [mvFrom, setMvFrom] = useState(() => addDays(today, -30));
+  const [mvTo, setMvTo] = useState(today);
+  const marketers = useMarketers(isLugbe ? (factoryId ?? undefined) : undefined);
+  const links = useProductLinks(isLugbe ? (factoryId ?? undefined) : undefined);
+  const productNames = useMemo(
+    () => Object.fromEntries((links.data?.products ?? []).map((p) => [p.id, p.name])),
+    [links.data],
+  );
 
   if (!factoryId) return null;
   return (
@@ -170,6 +183,30 @@ export function StoreJugs() {
           </Table>
         </CardContent>
       </Card>
+
+      {isLugbe && (
+        <JugMovementsCard
+          factoryId={factoryId}
+          from={mvFrom}
+          to={mvTo}
+          typeId={null}
+          marketers={marketers.data ?? []}
+          productNames={productNames}
+          typeNames={Object.fromEntries((types.data ?? []).map((t) => [t.id, t.name]))}
+          extra={
+            <>
+              <DatePicker value={mvFrom} max={mvTo} onChange={setMvFrom} className="w-40" />
+              <DatePicker
+                value={mvTo}
+                min={mvFrom}
+                max={today}
+                onChange={setMvTo}
+                className="w-40"
+              />
+            </>
+          }
+        />
+      )}
 
       {issuing && (
         <IssueToProductionDialog factoryId={factoryId} onClose={() => setIssuing(false)} />
