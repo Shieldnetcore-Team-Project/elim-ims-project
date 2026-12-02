@@ -89,6 +89,17 @@ const statusVariant = (s: string): "default" | "secondary" | "outline" | "destru
 // were approved on the Sales page and aren't waiting on Accounts.
 const POSTED_AT_ONCE_FROM = new Date("2026-10-29T00:00:00+01:00");
 
+// Lagos calendar day, YYYY-MM-DD.
+const lagosDay = (d: Date) => new Date(d.getTime() + 60 * 60_000).toISOString().slice(0, 10);
+// The list opens on everything since the system went live (stock migrated
+// 30 Oct 2026), at most a year back -- accounting_postings_between's limit.
+// It used to read only the newest 500 postings, so in a busy factory (Kubwa)
+// older postings fell off the list (2026-12-02).
+const defaultFrom = () => {
+  const yearAgo = lagosDay(new Date(Date.now() - 365 * 86_400_000));
+  return yearAgo > "2026-10-01" ? yearAgo : "2026-10-01";
+};
+
 export function PostingsTab({ factoryId, currency }: { factoryId: string; currency: string }) {
   const qc = useQueryClient();
   const perms = usePermissions();
@@ -108,6 +119,13 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   const [kind, setKind] = useState<"all" | Posting["kind"]>("all");
   const [state, setState] = useState<"to_assess" | "assessed" | "all">("to_assess");
   const [q, setQ] = useState("");
+  const [from, setFrom] = useState(defaultFrom);
+  const [to, setTo] = useState(() => lagosDay(new Date()));
+  const rangeOk =
+    !!from &&
+    !!to &&
+    from <= to &&
+    (new Date(to).getTime() - new Date(from).getTime()) / 86_400_000 <= 366;
   const [assessing, setAssessing] = useState<Posting | null>(null);
   const [paying, setPaying] = useState<Posting | null>(null);
 
@@ -124,19 +142,19 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   );
 
   const postings = useQuery({
-    queryKey: ["acct-postings", factoryId],
+    queryKey: ["acct-postings", factoryId, from, to],
+    enabled: rangeOk,
     queryFn: async () => {
+      // Every posting on the days picked, no limit.
       const { data, error } = await supabase.rpc(
-        "accounting_postings" as never,
-        { p_factory: factoryId, p_limit: 500 } as never,
+        "accounting_postings_between" as never,
+        { p_factory: factoryId, p_from: from, p_to: to } as never,
       );
       if (error) throw error;
-      // The shop's postings are settled on Retail cash-up.
-      return ((data ?? []) as unknown as Posting[]).filter((p) => p.kind !== "retail");
+      return (data ?? []) as unknown as Posting[];
     },
     // Realtime refreshes this the moment something changes; this only catches
-    // an event the browser missed -- every 5 minutes, not 30 s: it reads up
-    // to 500 postings each time (Disk IO, 2026-11-03).
+    // an event the browser missed -- every 5 minutes (Disk IO, 2026-11-03).
     refetchInterval: 5 * 60_000,
   });
 
@@ -160,11 +178,15 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   // Still waiting on Accounts: any posting not yet confirmed. A distributor
   // sale is posted (stock out) when the Warehouse saves it (20261029140000);
   // an older one may still be pending.
+  // The shop's postings are listed for the record only: they're settled on
+  // Retail cash-up, never confirmed here.
   const waiting = (p: Posting) =>
-    p.posting_kind === "sale"
-      ? p.status === "pending_approval" ||
-        (p.status === "posted" && !p.assessed_at && new Date(p.at) >= POSTED_AT_ONCE_FROM)
-      : !p.assessed_at && p.status !== "reversed";
+    p.kind === "retail"
+      ? false
+      : p.posting_kind === "sale"
+        ? p.status === "pending_approval" ||
+          (p.status === "posted" && !p.assessed_at && new Date(p.at) >= POSTED_AT_ONCE_FROM)
+        : !p.assessed_at && p.status !== "reversed";
   const toAssess = all.filter(waiting);
   const shown = useMemo(() => {
     const key = q.trim().toLowerCase();
@@ -180,13 +202,14 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   }, [all, kind, state, q]);
 
   const payable = (p: Posting) =>
-    p.posting_kind === "gift"
+    p.posting_kind === "gift" || p.kind === "retail"
       ? false
       : p.posting_kind === "sale"
         ? canPayInvoice && p.status === "posted" && Number(p.balance ?? 0) > 0
         : canRemit && p.status === "posted";
   const payHint = (p: Posting) => {
     if (p.posting_kind === "gift") return "Chairman's gift — nothing to pay, record only";
+    if (p.kind === "retail") return "Retail Shop posting — settled on Retail cash-up";
     if (p.posting_kind === "sale" && p.status === "pending_approval")
       return "Confirm the sale first";
     if (p.posting_kind === "sale" && p.status !== "posted")
@@ -225,14 +248,31 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
             <p className="text-sm text-muted-foreground">
               Goods posted to marketers and distributors. Confirm each one and print its receipt,
               then enter the payment against it. Chairman's gifts are reviewed for the record only.
-              Postings to the Company Retail Shop are on{" "}
+              Postings to the Company Retail Shop are listed for the record; they are settled on{" "}
               <Link to="/accountant" search={{ tab: "retail-daily" }} className="underline">
                 Retail cash-up
               </Link>
               .
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="date"
+              className="w-40"
+              title="From"
+              value={from}
+              max={to || undefined}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+            <span className="text-sm text-muted-foreground">to</span>
+            <Input
+              type="date"
+              className="w-40"
+              title="To"
+              value={to}
+              min={from || undefined}
+              onChange={(e) => setTo(e.target.value)}
+            />
             <Select value={state} onValueChange={(v) => setState(v as typeof state)}>
               <SelectTrigger className="w-36">
                 <SelectValue />
@@ -251,6 +291,7 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
                 <SelectItem value="all">All postings</SelectItem>
                 <SelectItem value="marketer">Marketers</SelectItem>
                 <SelectItem value="distributor">Distributor/Office Delivery</SelectItem>
+                <SelectItem value="retail">Retail shop</SelectItem>
                 <SelectItem value="chairmans_gift">Chairman's gifts</SelectItem>
               </SelectContent>
             </Select>
@@ -325,7 +366,10 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
                     <div className="flex justify-end gap-1">
                       {(p.posting_kind === "sale" && p.status === "pending_approval"
                         ? canConfirmSale
-                        : canAssess && !p.assessed_at && p.status !== "reversed") && (
+                        : canAssess &&
+                          p.kind !== "retail" &&
+                          !p.assessed_at &&
+                          p.status !== "reversed") && (
                         <Button size="sm" variant="outline" onClick={() => setAssessing(p)}>
                           {p.posting_kind === "gift" ? "Review" : "Confirm"}
                         </Button>

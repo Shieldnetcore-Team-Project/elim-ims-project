@@ -631,7 +631,8 @@ function AccountantPage() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc(
         "accounting_postings" as never,
-        { p_factory: factoryId, p_limit: 300 } as never,
+        // The function's maximum; 300 dropped postings in Kubwa (2026-12-02).
+        { p_factory: factoryId, p_limit: 1000 } as never,
       );
       if (error) throw error;
       // Distributor postings are invoices, already on the feed.
