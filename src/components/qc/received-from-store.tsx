@@ -39,6 +39,7 @@ import { detectPack, formatBags, packWord, splitBags } from "@/lib/preform-units
 import { num } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import { useRealtimeInvalidate } from "@/lib/realtime";
+import { useMyUserId } from "@/components/preform/api";
 
 // Quality Control → Received from Store: QC's own small store
 // (20261023160000_qc_store.sql). What the Store issues to Quality Control
@@ -73,6 +74,30 @@ type ReceiptRow = {
   confirmed_at: string | null;
   raw_materials: MaterialInfo | null;
   raw_material_movements: { reference: string | null; reason: string | null } | null;
+  // Another factory's issue to this person by name (shown, not counted here).
+  factory_id?: string;
+  factories?: { name: string } | null;
+  // A preform issue (preform_issues, issue_preforms): accepted here it goes
+  // into the person's blowing stock (Preforms), not QC's general store.
+  kind?: "preform";
+};
+// preform_issues as read for this page.
+type PreformIssueRow = {
+  id: string;
+  factory_id: string;
+  reference: string;
+  material_id: string;
+  operator_id: string;
+  pieces: number;
+  notes: string | null;
+  status: "issued" | "accepted" | "rejected" | "cancelled" | "reversed";
+  issued_by: string | null;
+  issued_at: string;
+  responded_by: string | null;
+  responded_at: string | null;
+  response_note: string | null;
+  raw_materials: MaterialInfo | null;
+  factories: { name: string } | null;
 };
 type UsageRow = {
   id: string;
@@ -89,6 +114,8 @@ type Balance = {
   material_id: string;
   info: MaterialInfo | null;
   pending: number;
+  // Awaiting confirmation in QC's general store (not preform issues).
+  storePending: number;
   received: number;
   out: number;
   available: number;
@@ -108,6 +135,8 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
   const canAct = canSubmit("goods-receiving");
   // Whoever records blowing may move stuck preforms into her blowing stock.
   const canMove = can("preform-production", "submit");
+  // Accepting a preform issue: the receiving person (respond_preform_issue).
+  const canAcceptPreforms = canMove;
   const [moveFor, setMoveFor] = useState<Balance | null>(null);
   const [day, setDay] = useState("");
   const [q, setQ] = useState("");
@@ -116,17 +145,25 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
   const [issueFor, setIssueFor] = useState<Balance | null>(null);
   // Reject a Store issue (with a reason): it goes back to the Store.
   const [rejecting, setRejecting] = useState<ReceiptRow | null>(null);
-  useRealtimeInvalidate(["qc_store_receipts", "qc_store_usage"], [["qc-store"]]);
+  useRealtimeInvalidate(["qc_store_receipts", "qc_store_usage", "preform_issues"], [["qc-store"]]);
+  const me = useMyUserId();
+  const myId = me.data ?? null;
+  // Everything issued to me by name shows here, whichever factory's Store
+  // issued it (user, 2026-12-02: Stella picked "QC — Liman" and Liman must
+  // see all of it on his page to accept).
+  const scope = myId ? `factory_id.eq.${factoryId},issued_to_user.eq.${myId}` : null;
 
   const receipts = useQuery({
-    queryKey: ["qc-store", "receipts", factoryId],
+    queryKey: ["qc-store", "receipts", factoryId, myId],
+    enabled: !me.isLoading,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let qry = supabase
         .from("qc_store_receipts")
         .select(
-          `id,material_id,quantity,status,issued_to_user,issued_by,issued_at,confirmed_by,confirmed_at,reject_reason,rejected_by,rejected_at,${MATERIAL_SELECT},raw_material_movements(reference,reason)`,
-        )
-        .eq("factory_id", factoryId)
+          `id,factory_id,material_id,quantity,status,issued_to_user,issued_by,issued_at,confirmed_by,confirmed_at,reject_reason,rejected_by,rejected_at,${MATERIAL_SELECT},raw_material_movements(reference,reason),factories(name)`,
+        );
+      qry = scope ? qry.or(scope) : qry.eq("factory_id", factoryId);
+      const { data, error } = await qry
         // Test data cleared on 2026-10-26 (20261026120000) is not shown.
         .eq("test_cleared" as never, false as never) // column newer than the generated types
         .order("issued_at", { ascending: false })
@@ -152,17 +189,81 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
     },
   });
 
+  // Preforms the Store issued to QC people (issue_preforms): listed with the
+  // rest so QC accepts everything in one place (user, 2026-12-02).
+  const preforms = useQuery({
+    queryKey: ["qc-store", "preform-issues", factoryId, myId],
+    enabled: !me.isLoading,
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than the generated types
+      let qry = (supabase as any)
+        .from("preform_issues")
+        .select(
+          `id,factory_id,reference,material_id,operator_id,pieces,notes,status,issued_by,issued_at,responded_by,responded_at,response_note,${MATERIAL_SELECT},factories(name)`,
+        )
+        .eq("test_cleared", false)
+        .in("status", ["issued", "accepted", "rejected"]);
+      qry = myId
+        ? qry.or(`factory_id.eq.${factoryId},operator_id.eq.${myId}`)
+        : qry.eq("factory_id", factoryId);
+      const { data, error } = await qry.order("issued_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return (data ?? []) as PreformIssueRow[];
+    },
+  });
+  const preformReceipts: ReceiptRow[] = (preforms.data ?? []).map((i) => ({
+    id: i.id,
+    kind: "preform",
+    factory_id: i.factory_id,
+    factories: i.factories,
+    material_id: i.material_id,
+    quantity: Number(i.pieces),
+    status: i.status === "issued" ? "pending" : i.status === "accepted" ? "confirmed" : "rejected",
+    reject_reason: i.status === "rejected" ? i.response_note : null,
+    rejected_by: i.status === "rejected" ? i.responded_by : null,
+    rejected_at: i.status === "rejected" ? i.responded_at : null,
+    issued_to_user: i.operator_id,
+    issued_by: i.issued_by,
+    issued_at: i.issued_at,
+    confirmed_by: i.status === "accepted" ? i.responded_by : null,
+    confirmed_at: i.status === "accepted" ? i.responded_at : null,
+    raw_materials: i.raw_materials,
+    raw_material_movements: { reference: i.reference, reason: i.notes },
+  }));
+  const allReceipts = [...(receipts.data ?? []), ...preformReceipts].sort((a, b) =>
+    b.issued_at.localeCompare(a.issued_at),
+  );
+  // Only this factory's issues count in its QC stock.
+  const here = (r: { factory_id?: string }) => !r.factory_id || r.factory_id === factoryId;
+  // An accepted preform issue went on into the blowing stock: out of here.
+  const preformOut: UsageRow[] = preformReceipts
+    .filter((r) => r.status === "confirmed" && here(r))
+    .map((r) => ({
+      id: r.id,
+      material_id: r.material_id,
+      quantity: r.quantity,
+      reason: `Moved to Quality Control → Preforms — accepted ${r.raw_material_movements?.reference ?? ""}`,
+      used_by: r.confirmed_by,
+      used_at: r.confirmed_at ?? r.issued_at,
+      issued_to_department: null,
+      issued_to_user: null,
+      raw_materials: r.raw_materials,
+    }));
+  const allUsage = [...(usage.data ?? []), ...preformOut].sort((a, b) =>
+    b.used_at.localeCompare(a.used_at),
+  );
+
   // Names of who collected, issued, confirmed and used.
   const peopleIds = [
     ...new Set(
       [
-        ...(receipts.data ?? []).flatMap((r) => [
+        ...allReceipts.flatMap((r) => [
           r.issued_to_user,
           r.issued_by,
           r.confirmed_by,
           r.rejected_by,
         ]),
-        ...(usage.data ?? []).flatMap((u) => [u.used_by, u.issued_to_user]),
+        ...allUsage.flatMap((u) => [u.used_by, u.issued_to_user]),
       ].filter(Boolean) as string[],
     ),
   ];
@@ -177,14 +278,23 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
   const nameOf = (id: string | null) => (id ? people.data?.get(id) || "—" : null);
 
   const confirm = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async (r: ReceiptRow) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
-      const { error } = await (supabase as any).rpc("qc_confirm_store_receipt", { p_id: id });
+      const { error } = await (supabase as any).rpc(
+        r.kind === "preform" ? "respond_preform_issue" : "qc_confirm_store_receipt",
+        r.kind === "preform" ? { p_id: r.id, p_accept: true, p_note: null } : { p_id: r.id },
+      );
       if (error) throw error;
+      return r;
     },
-    onSuccess: () => {
-      toast.success("Confirmed — added to Quality Control's stock");
+    onSuccess: (r) => {
+      toast.success(
+        r.kind === "preform"
+          ? "Accepted — the preforms are in your blowing stock (Preforms)"
+          : "Confirmed — added to Quality Control's stock",
+      );
       qc.invalidateQueries({ queryKey: ["qc-store"] });
+      qc.invalidateQueries({ queryKey: ["pf"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -194,19 +304,21 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
   const balanceOf = (id: string, info: MaterialInfo | null) => {
     let b = balances.get(id);
     if (!b) {
-      b = { material_id: id, info, pending: 0, received: 0, out: 0, available: 0 };
+      b = { material_id: id, info, pending: 0, storePending: 0, received: 0, out: 0, available: 0 };
       balances.set(id, b);
     }
     return b;
   };
-  for (const r of receipts.data ?? []) {
+  for (const r of allReceipts.filter(here)) {
     const b = balanceOf(r.material_id, r.raw_materials);
     // A rejected issue went back to the Store: never QC's stock.
     if (r.status === "confirmed") b.received += Number(r.quantity);
-    else if (r.status === "pending") b.pending += Number(r.quantity);
+    else if (r.status === "pending") {
+      b.pending += Number(r.quantity);
+      if (r.kind !== "preform") b.storePending += Number(r.quantity);
+    }
   }
-  for (const u of usage.data ?? [])
-    balanceOf(u.material_id, u.raw_materials).out += Number(u.quantity);
+  for (const u of allUsage) balanceOf(u.material_id, u.raw_materials).out += Number(u.quantity);
   for (const b of balances.values()) b.available = b.received - b.out;
   const stock = [...balances.values()].sort((a, b) =>
     (a.info?.name ?? "").localeCompare(b.info?.name ?? ""),
@@ -220,7 +332,7 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
     }),
     { pending: 0, received: 0, out: 0, available: 0 },
   );
-  const pendingCount = (receipts.data ?? []).filter((r) => r.status === "pending").length;
+  const pendingCount = allReceipts.filter((r) => r.status === "pending" && here(r)).length;
   // The unit the cards and print headers name: the materials' own unit when
   // they share one (jugs are counted in bottles, 2026-11-17), else pieces.
   const units = [...new Set(stock.map((b) => (b.info?.unit ?? "").trim().toLowerCase()))];
@@ -236,11 +348,15 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
     !term || values.some((v) => (v ?? "").toLowerCase().includes(term));
   const onDay = (iso: string) => !day || format(new Date(iso), "yyyy-MM-dd") === day;
 
-  const issueRows = (receipts.data ?? [])
+  const issueRows = allReceipts
     .filter((r) => onDay(r.issued_at))
     .map((r) => ({
       ...r,
-      material: r.raw_materials?.name ?? "—",
+      material:
+        (r.raw_materials?.name ?? "—") +
+        (here(r)
+          ? ""
+          : ` (${(r.factories?.name ?? "other factory").replace(" Factory", "")} Store)`),
       brand: brandDetail(r.raw_materials?.brands),
       collectedBy: nameOf(r.issued_to_user) ?? "Quality Control (department)",
       issuedBy: nameOf(r.issued_by) ?? "—",
@@ -251,7 +367,7 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
         .join(" — "),
     }))
     .filter((r) => matches(r.material, r.brand, r.collectedBy, r.issuedBy, r.note));
-  const usageRows = (usage.data ?? [])
+  const usageRows = allUsage
     .filter((u) => onDay(u.used_at))
     .map((u) => ({
       ...u,
@@ -284,7 +400,11 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
           hint={`${pendingCount} issue${pendingCount === 1 ? "" : "s"} to confirm`}
           tone={pendingCount > 0 ? "warning" : undefined}
         />
-        <SummaryCard label="Qty received" value={num(totals.received)} hint={`confirmed, ${unitWord}`} />
+        <SummaryCard
+          label="Qty received"
+          value={num(totals.received)}
+          hint={`confirmed, ${unitWord}`}
+        />
         <SummaryCard
           label="Out"
           value={num(totals.out)}
@@ -361,7 +481,7 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
                       <div className="flex justify-end gap-1">
                         {canMove &&
                           isPreformInfo(b.info) &&
-                          b.pending + Math.max(b.available, 0) > 0 && (
+                          b.storePending + Math.max(b.available, 0) > 0 && (
                             <Button
                               size="sm"
                               variant="outline"
@@ -538,7 +658,7 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
                           {r.rejected_at ? ` · ${when(r.rejected_at)}` : ""}
                         </div>
                       </div>
-                    ) : canAct ? (
+                    ) : (r.kind === "preform" ? canAcceptPreforms : canAct) ? (
                       <div className="flex gap-1">
                         <Button
                           variant="ghost"
@@ -546,7 +666,7 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
                           title="Confirm received"
                           aria-label="Confirm received"
                           disabled={confirm.isPending}
-                          onClick={() => confirm.mutate(r.id)}
+                          onClick={() => confirm.mutate(r)}
                         >
                           <Check className="h-4 w-4 text-success" />
                         </Button>
@@ -682,6 +802,7 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
             onDone={() => {
               setRejecting(null);
               qc.invalidateQueries({ queryKey: ["qc-store"] });
+              qc.invalidateQueries({ queryKey: ["pf"] });
             }}
           />
         )}
@@ -799,10 +920,12 @@ function RejectIssueDialog({ receipt, onDone }: { receipt: ReceiptRow; onDone: (
   const save = useMutation({
     mutationFn: async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
-      const { error } = await (supabase as any).rpc("qc_reject_store_receipt", {
-        p_id: receipt.id,
-        p_reason: reason.trim(),
-      });
+      const { error } = await (supabase as any).rpc(
+        receipt.kind === "preform" ? "respond_preform_issue" : "qc_reject_store_receipt",
+        receipt.kind === "preform"
+          ? { p_id: receipt.id, p_accept: false, p_note: reason.trim() }
+          : { p_id: receipt.id, p_reason: reason.trim() },
+      );
       if (error) throw error;
     },
     onSuccess: () => {

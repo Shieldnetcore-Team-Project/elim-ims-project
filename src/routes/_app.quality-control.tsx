@@ -21,6 +21,8 @@ import { QcJugHolders } from "@/components/qc/jug-holders";
 import { usePreformLive, useShiftReport, useStockings } from "@/components/preform/api";
 import { localDay } from "@/lib/production-shift";
 import { PAGES, usePageAccess } from "@/lib/page-access";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 
 // Quality Control (2026-11-10: purchase orders, inspections and Record
 // Inspection taken off -- "we dont need it"; old ?tab=orders / inspections
@@ -73,16 +75,37 @@ function QualityControlPage() {
   // QC's own work (the "Inspections" page access; purchase orders and
   // inspections themselves were taken off, user 2026-11-10).
   const qcWork = pageOk("Inspections");
+  // Preforms the Store issued to this person (user, 2026-12-02: Lugbe's Store
+  // issued preforms to Liman, a QC account with only the default Inspections
+  // page, and he could not find them). Whoever has preforms issued to them
+  // sees the Preforms tab even without the Good bottles page.
+  const myPreforms = useQuery({
+    queryKey: ["qc-my-preform-issues", factoryId],
+    enabled: !!factoryId && !pageOk("Good bottles"),
+    queryFn: async () => {
+      const { data: me } = await supabase.auth.getUser();
+      if (!me.user) return false;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than the generated types
+      const { data } = await (supabase as any)
+        .from("preform_issues")
+        .select("id")
+        .eq("factory_id", factoryId!)
+        .eq("operator_id", me.user.id)
+        .limit(1);
+      return (data ?? []).length > 0;
+    },
+  });
+  const preformsOk = pageOk("Good bottles") || myPreforms.data === true;
   const tabs: QcTab[] = [
     // Received from Store comes first, for whoever works QC.
     ...(qcWork ? (["received"] as const) : []),
     // QC's preform store: what the Store issued her for blowing, blown, damages.
-    ...(pageOk("Good bottles") ? (["preforms"] as const) : []),
+    ...(preformsOk ? (["preforms"] as const) : []),
     // Dispenser: QC's jug work and the dispenser tracking (2026-11-10, one tab).
     ...(qcWork || pageOk("Dispenser Jug") ? (["jugs"] as const) : []),
     ...(pageOk("Good bottles") ? (["good-bottles"] as const) : []),
     // The printed QC sheets, for whoever works QC.
-    ...(qcWork || pageOk("Good bottles") ? (["reports"] as const) : []),
+    ...(qcWork || preformsOk ? (["reports"] as const) : []),
   ];
   const [unsoldOpen, setUnsoldOpen] = useState(false);
   const jugMarketers = useMarketers(qcWork ? (factoryId ?? undefined) : undefined);
