@@ -26,7 +26,14 @@ import {
   StatusBadge,
   fmtDate,
 } from "./kit";
-import { ACCOUNTS, CustomerAccountsPage, PaymentsTable, usePayments, useSales } from "./sales";
+import {
+  ACCOUNTS,
+  CustomerAccountsPage,
+  METHODS,
+  PaymentsTable,
+  usePayments,
+  useSales,
+} from "./sales";
 import { useItemName } from "./store";
 
 type Dash = Record<string, number | boolean | null>;
@@ -237,6 +244,7 @@ export function PaymentsReceivedPage() {
                   Verify
                 </Button>
               )}
+              <JosChangeMethodButton payment={p} />
               <ReasonButton
                 label="Reverse"
                 variant="destructive"
@@ -250,6 +258,55 @@ export function PaymentsReceivedPage() {
         }
       />
     </Section>
+  );
+}
+
+// Correct a payment entered with the wrong method (and, if the money really
+// went to the other account, cash <-> bank -- the cash book moves with it).
+function JosChangeMethodButton({
+  payment,
+}: {
+  payment: { id: string; ref: string; amount: number; method: string; account: string };
+}) {
+  const [method, setMethod] = useState(payment.method);
+  const [account, setAccount] = useState(payment.account);
+  const fix = useJosAction<Record<string, unknown>>(
+    "jos_correct_payment_method",
+    "Payment method changed",
+  );
+  return (
+    <ReasonButton
+      label="Change method"
+      required={false}
+      title={`Change the method of ${payment.ref} (${money(payment.amount)})`}
+      disabled={fix.isPending}
+      extra={
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Correct method">
+            <SimpleSelect
+              value={method}
+              onChange={(v) => {
+                setMethod(v);
+                setAccount(v === "cash" ? "cash" : "bank");
+              }}
+              options={METHODS}
+            />
+          </Field>
+          <Field label="Paid into">
+            <SimpleSelect value={account} onChange={setAccount} options={ACCOUNTS} />
+          </Field>
+        </div>
+      }
+      onConfirm={(reason) => {
+        if (method === payment.method && account === payment.account) return;
+        fix.mutate({
+          _id: payment.id,
+          _method: method,
+          _account: account,
+          _reason: reason || null,
+        });
+      }}
+    />
   );
 }
 
