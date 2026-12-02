@@ -16,7 +16,10 @@ DO $$ DECLARE v jsonb; BEGIN
   v := public.create_sale(jsonb_build_object('factory_id', 'f3000000-0000-0000-0000-000000000001', 'customer_id', 'd3000000-0000-0000-0000-000000000001',
         'payments', jsonb_build_array(jsonb_build_object('amount', 2000, 'method', 'cash')),
         'items', jsonb_build_array(jsonb_build_object('product_id', 'b3000000-0000-0000-0000-000000000001', 'quantity', 10, 'unit_price', 1000))));
-  PERFORM public.approve_sale((v->>'sale_id')::uuid, NULL);
+  -- Sales are posted at once since 20261029140000; approve only a pending one.
+  IF (SELECT status FROM sales WHERE id = (v->>'sale_id')::uuid) = 'pending_approval' THEN
+    PERFORM public.approve_sale((v->>'sale_id')::uuid, NULL);
+  END IF;
 END $$;
 
 -- @@ Payment at the sale and a later payment are final at once

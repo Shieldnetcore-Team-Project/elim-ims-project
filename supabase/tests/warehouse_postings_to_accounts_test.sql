@@ -29,11 +29,11 @@ BEGIN
   PERFORM pg_temp.check((SELECT status FROM sales WHERE id = v_id) = 'posted', 'posted at once');
   PERFORM pg_temp.check((SELECT current_stock FROM products WHERE id = 'b4000000-0000-0000-0000-000000000001') = 90, 'stock 100 - 10');
   PERFORM set_config('test.uid', 'a4000000-0000-0000-0000-000000000001', false);
-  n := public.warehouse_postings_to_confirm();
+  n := public.warehouse_postings_to_confirm('f4000000-0000-0000-0000-000000000001');
   PERFORM pg_temp.check(n = 1, 'one waits on the accountant: ' || n);
   PERFORM public.assess_posting('sale', v_id, 'checked');
   PERFORM pg_temp.check(EXISTS (SELECT 1 FROM posting_assessments WHERE posting_kind = 'sale' AND posting_id = v_id), 'marked confirmed');
-  PERFORM pg_temp.check(public.warehouse_postings_to_confirm() = 0, 'nothing left to confirm');
+  PERFORM pg_temp.check(public.warehouse_postings_to_confirm('f4000000-0000-0000-0000-000000000001') = 0, 'nothing left to confirm');
 END $$;
 SELECT 'ok' AS result;
 

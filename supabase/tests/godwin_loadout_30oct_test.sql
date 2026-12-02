@@ -12,9 +12,9 @@
 
 INSERT INTO auth.users(id, email) VALUES ('90300000-0000-0000-0000-000000000001', 'kemi@gw');
 CREATE TEMP TABLE ids AS
-SELECT 'godwin'::text AS k, id AS v FROM sales_reps WHERE full_name = 'Godwin'
-UNION ALL SELECT '50', id FROM products WHERE product_type = 'finished' AND active AND btrim(name) ~* '^50 ?cl bottle'
-UNION ALL SELECT '75', id FROM products WHERE product_type = 'finished' AND active AND btrim(name) ~* '^75 ?cl bottle';
+SELECT 'godwin'::text AS k, id AS v FROM sales_reps WHERE full_name = 'Godwin' AND factory_id = (SELECT id FROM factories WHERE code = 'water')
+UNION ALL SELECT '50', id FROM products WHERE factory_id = (SELECT id FROM factories WHERE code = 'water') AND product_type = 'finished' AND active AND btrim(name) ~* '^50 ?cl bottle'
+UNION ALL SELECT '75', id FROM products WHERE factory_id = (SELECT id FROM factories WHERE code = 'water') AND product_type = 'finished' AND active AND btrim(name) ~* '^75 ?cl bottle';
 INSERT INTO rep_stock(sales_rep_id, product_id, factory_id, quantity)
 SELECT (SELECT v FROM ids WHERE k = 'godwin'), (SELECT v FROM ids WHERE k = '75'), id, 5 FROM factories WHERE code = 'water';
 -- An earlier bottle posting by the Warehouse officer (to someone else).

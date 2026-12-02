@@ -33,7 +33,10 @@ BEGIN
     'customer_id', p_customer, 'sales_rep_id', p_rep,
     'payments', CASE WHEN p_paid > 0 THEN jsonb_build_array(jsonb_build_object('amount', p_paid, 'method', 'cash')) ELSE '[]'::jsonb END,
     'items', jsonb_build_array(jsonb_build_object('product_id', 'b2000000-0000-0000-0000-000000000001', 'quantity', p_qty, 'unit_price', 1000))));
-  PERFORM public.approve_sale((v->>'sale_id')::uuid, NULL);
+  -- Sales are posted at once since 20261029140000; approve only a pending one.
+  IF (SELECT status FROM sales WHERE id = (v->>'sale_id')::uuid) = 'pending_approval' THEN
+    PERFORM public.approve_sale((v->>'sale_id')::uuid, NULL);
+  END IF;
   RETURN (v->>'sale_id')::uuid;
 END;
 $$;
