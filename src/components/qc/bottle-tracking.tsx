@@ -75,7 +75,14 @@ type Movement = {
 };
 // The Old Dispenser Jug type: the only container in Record movement (2026-11-10).
 const isOldJug = (t: { name: string }) => /jug|dispenser/i.test(t.name) && /old/i.test(t.name);
-type Named = { id: string; name: string; kind?: string; rep?: string | null };
+type Named = {
+  id: string;
+  name: string;
+  kind?: string;
+  rep?: string | null;
+  // A registered customer with no marketer = Distributor/Office Delivery.
+  distributor?: boolean;
+};
 
 const SOURCE_LABELS: Record<string, string> = {
   dispatch: "Dispatch to marketer",
@@ -165,15 +172,19 @@ export function BottleTrackingPanel() {
     queryFn: async () => {
       const { data } = await supabase
         .from("customers")
-        .select("id,name,sales_rep_id")
+        .select("id,name,sales_rep_id,registered")
         .eq("factory_id", factoryId!)
         .is("removed_at", null)
         .order("name");
-      return (data ?? []).map((c) => ({
-        id: c.id,
-        name: c.name,
-        rep: (c as { sales_rep_id?: string | null }).sales_rep_id ?? null,
-      })) as Named[];
+      return (data ?? []).map((c) => {
+        const x = c as { sales_rep_id?: string | null; registered?: boolean | null };
+        return {
+          id: c.id,
+          name: c.name,
+          rep: x.sales_rep_id ?? null,
+          distributor: !!x.registered && !x.sales_rep_id,
+        };
+      }) as Named[];
     },
   });
   const reps = useQuery({
@@ -455,7 +466,11 @@ export function BottleTrackingPanel() {
                     <TableCell className="font-medium">{h.name}</TableCell>
                     <TableCell>
                       <Badge variant="outline">
-                        {h.type === "customer" ? "Customer" : "Marketer"}
+                        {h.type === "customer"
+                          ? customers.data?.find((c) => c.id === h.id)?.distributor
+                            ? "Distributor/Office Delivery"
+                            : "Customer"
+                          : "Marketer"}
                       </Badge>
                     </TableCell>
                     {groups.map((t) => {
@@ -590,9 +605,11 @@ function RecordMovementDialog({
   const [typeId, setTypeId] = useState(() => types.find(isOldJug)?.id ?? "");
   // The Retail Shop (factory shop) is its own choice, apart from marketers
   // (user, 2026-11-10); on the ledger it is still a sales_rep of kind outlet.
-  const [holderType, setHolderType] = useState<"customer" | "sales_rep" | "shop" | "walk_in">(
-    "customer",
-  );
+  // Distributor/Office Delivery (user, 2026-12-03): registered customers with
+  // no marketer, picked on their own; on the ledger they are customers.
+  const [holderType, setHolderType] = useState<
+    "customer" | "distributor" | "sales_rep" | "shop" | "walk_in"
+  >("customer");
   const [holderId, setHolderId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [notes, setNotes] = useState("");
@@ -606,15 +623,18 @@ function RecordMovementDialog({
   // The Retail Shop returns on its own (2026-11-10): its customers are not in
   // the Customer list either.
   const shopIds = new Set(shops.map((x) => x.id));
-  const people = customers.filter((c) => !c.rep || !shopIds.has(c.rep));
+  const people = customers.filter((c) => (!c.rep || !shopIds.has(c.rep)) && !c.distributor);
+  const distributors = customers.filter((c) => c.distributor);
   const list =
     holderType === "customer"
       ? people
-      : holderType === "sales_rep"
-        ? marketers
-        : holderType === "shop"
-          ? shops
-          : [];
+      : holderType === "distributor"
+        ? distributors
+        : holderType === "sales_rep"
+          ? marketers
+          : holderType === "shop"
+            ? shops
+            : [];
 
   const save = useMutation({
     mutationFn: async () => {
@@ -623,7 +643,13 @@ function RecordMovementDialog({
           factory_id: factoryId,
           container_type_id: typeId,
           kind,
-          holder_type: spec.needsHolder ? (holderType === "shop" ? "sales_rep" : holderType) : null,
+          holder_type: spec.needsHolder
+            ? holderType === "shop"
+              ? "sales_rep"
+              : holderType === "distributor"
+                ? "customer"
+                : holderType
+            : null,
           holder_id: spec.needsHolder && holderType !== "walk_in" ? holderId : null,
           quantity: Number(quantity),
           notes: notes || null,
@@ -720,6 +746,9 @@ function RecordMovementDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="customer">Customer</SelectItem>
+                  {distributors.length > 0 && (
+                    <SelectItem value="distributor">Distributor/Office Delivery</SelectItem>
+                  )}
                   <SelectItem value="sales_rep">Marketer</SelectItem>
                   {shops.length > 0 && <SelectItem value="shop">Retail Shop</SelectItem>}
                   {kind !== "issue" && <SelectItem value="walk_in">Walk-in customer</SelectItem>}
@@ -731,9 +760,11 @@ function RecordMovementDialog({
                 <Label>
                   {holderType === "customer"
                     ? "Customer"
-                    : holderType === "shop"
-                      ? "Retail Shop"
-                      : "Marketer"}
+                    : holderType === "distributor"
+                      ? "Distributor/Office Delivery"
+                      : holderType === "shop"
+                        ? "Retail Shop"
+                        : "Marketer"}
                 </Label>
                 <Select value={holderId} onValueChange={setHolderId}>
                   <SelectTrigger>
