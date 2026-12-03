@@ -62,3 +62,27 @@ BEGIN
     PERFORM pg_temp.check(SQLERRM = 'Insufficient permissions', SQLERRM);
   END;
 END $$;
+
+-- @@ Test 3: the Store edits a material's name and unit; no rights, no save
+DO $$
+DECLARE
+  v_f uuid := (SELECT id FROM factories WHERE code = 'lugbe');
+  v_mat uuid := (SELECT id FROM raw_materials WHERE factory_id = v_f AND name = 'MANCAP LOGO');
+  v_store uuid := 'ee000000-0000-0000-0000-0000000000b1';
+  v_stock numeric := (SELECT current_stock FROM raw_materials WHERE id = v_mat);
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (v_store, 'store@edit'), ('ee000000-0000-0000-0000-0000000000b2', 'none@edit');
+  INSERT INTO user_roles(user_id, role, factory_id) VALUES (v_store, 'store_keeper', v_f);
+  PERFORM set_config('test.uid', v_store::text, true);
+  PERFORM public.update_raw_material(v_mat, '{"name":"Mancap Logo Sticker","unit":"Roll","remarks":"x"}'::jsonb);
+  PERFORM pg_temp.check((SELECT name FROM raw_materials WHERE id = v_mat) = 'Mancap Logo Sticker', 'renamed');
+  PERFORM pg_temp.check((SELECT unit FROM raw_materials WHERE id = v_mat) = 'Roll', 'unit changed');
+  PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = v_mat) = v_stock, 'stock untouched');
+  PERFORM set_config('test.uid', 'ee000000-0000-0000-0000-0000000000b2', true);
+  BEGIN
+    PERFORM public.update_raw_material(v_mat, '{"name":"Nope","unit":"Piece"}'::jsonb);
+    RAISE EXCEPTION 'ASSERTION FAILED: no-rights account saved';
+  EXCEPTION WHEN OTHERS THEN
+    PERFORM pg_temp.check(SQLERRM = 'Insufficient permissions', SQLERRM);
+  END;
+END $$;

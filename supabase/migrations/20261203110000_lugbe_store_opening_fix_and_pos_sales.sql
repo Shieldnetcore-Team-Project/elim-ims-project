@@ -8,8 +8,10 @@
 --   JUG PREFORM                 16      cartons, kept in PIECES (user, 3 Dec:
 --                                       "JUG PREFORM in Stella's system is pieces")
 --                                       = 16 x 26 pcs per carton = 416 Piece
---   PREFORM 14.8GM [SENTRIC]    13      Bag     (in pieces if it has a bag size,
---                                                 as every Lugbe preform is kept)
+--   PREFORM 14.8GM [SENTRIC]    13      bags, kept in pieces (13 x its pieces per
+--                                       bag) so the Store shows "13 bags" (user, 3 Dec:
+--                                       it showed "0 bags + 13 pcs"). Found by name,
+--                                       else as the Lugbe preform weighing 14.8 g.
 -- For each material (Lugbe only, matched by name ignoring case/punctuation):
 --   * its "Opening balance" ledger row is set to the new figure (one is added
 --     on 1 Dec 2026 if it has none);
@@ -33,6 +35,7 @@ DECLARE
   v_target numeric;
   v_unit text;
   v_per numeric;
+  v_ids uuid[];
   v_cost_div numeric;
   v_old_open numeric;
   v_adj numeric;
@@ -46,26 +49,33 @@ BEGIN
 
   FOR l IN
     SELECT * FROM (VALUES
-      (1, 'AUTOMATIC LABEL-50CL',          45::numeric, 'Roll',   false, NULL::numeric),
-      (2, 'JUG TAMPER PROOF',              17200,       'Piece',  false, NULL),
-      (3, 'JUG PREFORM',                   16,          'Carton', true,  26),
-      (4, 'PREFORM 14.8GM [SENTRIC 30MM]', 13,          'Bag',    true,  NULL)
-    ) AS t(ord, name, qty, unit, in_bags, def_per)
+      (1, 'AUTOMATIC LABEL-50CL',          45::numeric, 'Roll',   false, NULL::numeric, NULL::numeric),
+      (2, 'JUG TAMPER PROOF',              17200,       'Piece',  false, NULL, NULL),
+      (3, 'JUG PREFORM',                   16,          'Carton', true,  26,   NULL),
+      (4, 'PREFORM 14.8GM [SENTRIC 30MM]', 13,          'Bag',    true,  NULL, 14.8)
+    ) AS t(ord, name, qty, unit, in_bags, def_per, grams)
     ORDER BY ord
   LOOP
-    v_n := (SELECT count(*) FROM raw_materials r
-             WHERE r.factory_id = v_f
-               AND lower(regexp_replace(r.name, '[^a-zA-Z0-9]', '', 'g'))
-                 = lower(regexp_replace(l.name, '[^a-zA-Z0-9]', '', 'g')));
+    -- By name; a preform given by weight (on the Store page the 14.8 g
+    -- Sentric preform is now just "PREFORM") also by its grams.
+    v_ids := ARRAY(SELECT r.id FROM raw_materials r
+                    WHERE r.factory_id = v_f
+                      AND lower(regexp_replace(r.name, '[^a-zA-Z0-9]', '', 'g'))
+                        = lower(regexp_replace(l.name, '[^a-zA-Z0-9]', '', 'g')));
+    IF cardinality(v_ids) = 0 AND l.grams IS NOT NULL THEN
+      v_ids := ARRAY(SELECT r.id FROM raw_materials r LEFT JOIN brands b ON b.id = r.brand_id
+                      WHERE r.factory_id = v_f
+                        AND (COALESCE(r.is_preform, false) OR r.name ILIKE '%preform%')
+                        AND (r.grams_per_piece = l.grams
+                             OR substring(b.grammage from '[0-9]+(?:\.[0-9]+)?')::numeric = l.grams));
+    END IF;
+    v_n := cardinality(v_ids);
     IF v_n <> 1 THEN
-      RAISE NOTICE 'SKIPPED  % -- Lugbe has % materials with this name; fix it on the Store page', l.name, v_n;
+      RAISE NOTICE 'SKIPPED  % -- Lugbe has % materials matching it; fix it on the Store page', l.name, v_n;
       v_log := v_log || jsonb_build_object('name', l.name, 'result', format('skipped: %s matches', v_n));
       CONTINUE;
     END IF;
-    SELECT * INTO m FROM raw_materials r
-     WHERE r.factory_id = v_f
-       AND lower(regexp_replace(r.name, '[^a-zA-Z0-9]', '', 'g'))
-         = lower(regexp_replace(l.name, '[^a-zA-Z0-9]', '', 'g'));
+    SELECT * INTO m FROM raw_materials WHERE id = v_ids[1];
 
     -- Packs of a preform with a pack size are kept in pieces (20261202110000);
     -- the Jug Preform falls back to the sheet's 26 pcs per carton. A unit
@@ -134,6 +144,69 @@ BEGIN
   INSERT INTO audit_logs (user_id, factory_id, action, entity, entity_id, new_value)
   VALUES (auth.uid(), v_f, 'opening_stock_replaced', 'raw_materials', 'LUG-OPENING-FIX-2026-12-03',
           jsonb_build_object('source', 'User list, 3 Dec 2026', 'lines', v_log));
+END $$;
+
+-- ============================================================================
+-- 1a. Lugbe Store: every other preform in bags
+-- ----------------------------------------------------------------------------
+-- User (2026-12-03): "all other preforms should be in bags". A preform with a
+-- bag size whose stock is less than one bag (shown "0 bags + 5 pcs") holds a
+-- BAG count typed as pieces. When its ledger has only opening balances /
+-- adjustments / corrections (typed in bags), stock and those rows are
+-- multiplied by the bag size and the unit set to Piece, so it shows in bags
+-- (as 20261202110000 did for the Bag-unit ones). One with receipts or issues
+-- is reported, not changed. Lugbe only; safe to run again.
+-- ============================================================================
+
+DO $$
+DECLARE
+  v_f uuid := (SELECT id FROM factories WHERE code = 'lugbe');
+  m record;
+  v_div numeric;
+  v_log jsonb := '[]'::jsonb;
+BEGIN
+  IF v_f IS NULL THEN
+    RAISE EXCEPTION 'Lugbe Factory not found -- nothing changed';
+  END IF;
+  FOR m IN
+    SELECT r.* FROM raw_materials r
+     WHERE r.factory_id = v_f
+       AND (COALESCE(r.is_preform, false) OR r.name ILIKE '%preform%')
+       AND COALESCE(r.pieces_per_bag, 0) > 1
+       AND r.current_stock > 0 AND r.current_stock < r.pieces_per_bag
+     ORDER BY r.name
+  LOOP
+    IF EXISTS (SELECT 1 FROM raw_material_movements
+                WHERE material_id = m.id
+                  AND movement_type NOT IN ('opening_balance', 'adjusted', 'correction')) THEN
+      RAISE NOTICE 'LEFT     % (%): % pcs, has receipts/issues -- count it with a stock count', m.name, m.id, m.current_stock;
+      v_log := v_log || jsonb_build_object('id', m.id, 'name', m.name, 'result', 'left: has receipts or issues',
+                                           'stock', m.current_stock);
+      CONTINUE;
+    END IF;
+    v_div := CASE WHEN lower(btrim(COALESCE(m.unit, ''))) IN ('piece', 'pieces', 'pcs') THEN 1 ELSE m.pieces_per_bag END;
+    UPDATE raw_material_movements
+       SET quantity = quantity * m.pieces_per_bag,
+           quantity_before = quantity_before * m.pieces_per_bag,
+           quantity_after = quantity_after * m.pieces_per_bag,
+           unit_cost = CASE WHEN unit_cost IS NULL THEN NULL ELSE round(unit_cost / v_div, 4) END
+     WHERE material_id = m.id;
+    UPDATE raw_materials
+       SET opening_stock = COALESCE(opening_stock, 0) * m.pieces_per_bag,
+           current_stock = current_stock * m.pieces_per_bag,
+           unit_cost = round(COALESCE(unit_cost, 0) / v_div, 4),
+           unit = 'Piece',
+           updated_at = now()
+     WHERE id = m.id;
+    RAISE NOTICE 'BAGS     % : % bags x % = % pcs', m.name, m.current_stock, m.pieces_per_bag,
+      m.current_stock * m.pieces_per_bag;
+    v_log := v_log || jsonb_build_object('id', m.id, 'name', m.name, 'bags', m.current_stock,
+                                         'pieces_per_bag', m.pieces_per_bag,
+                                         'pieces', m.current_stock * m.pieces_per_bag);
+  END LOOP;
+  INSERT INTO audit_logs (user_id, factory_id, action, entity, entity_id, new_value)
+  VALUES (auth.uid(), v_f, 'preform_bags_to_pieces', 'raw_materials', 'LUG-PREFORM-BAGS-2026-12-03',
+          jsonb_build_object('lines', v_log));
 END $$;
 
 -- ============================================================================
@@ -224,3 +297,65 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.retail_pos_sales(uuid, int) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.retail_pos_sales(uuid, int) TO authenticated;
+
+-- ============================================================================
+-- 3. Store: edit a material (pencil) -- name, unit and details are saved
+-- ----------------------------------------------------------------------------
+-- User (2026-12-03): "in edit pencil icon in the store, store manager should
+-- be able to change name, units and modify the material and save". The form
+-- wrote to raw_materials directly; when the account's rights did not pass the
+-- table's write rule the change was dropped with no error, so nothing saved.
+-- This saves the form's fields for anyone who may edit Store materials (the
+-- same rights as setting a bag size: raw-materials edit/write/create/submit),
+-- and says why when it cannot. Stock figures are not touched here -- they move
+-- only through receipts, issues and adjustments.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.update_raw_material(p_id uuid, p_payload jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_old raw_materials%ROWTYPE;
+  v_new raw_materials%ROWTYPE;
+  v_name text := NULLIF(btrim(COALESCE(p_payload->>'name', '')), '');
+  v_unit text := NULLIF(btrim(COALESCE(p_payload->>'unit', '')), '');
+BEGIN
+  IF NOT (public.has_permission(v_uid, 'raw-materials'::module_key, 'edit'::action_key)
+       OR public.has_permission(v_uid, 'raw-materials'::module_key, 'write'::action_key)
+       OR public.has_permission(v_uid, 'raw-materials'::module_key, 'create'::action_key)
+       OR public.has_permission(v_uid, 'raw-materials'::module_key, 'submit'::action_key)) THEN
+    RAISE EXCEPTION 'Insufficient permissions';
+  END IF;
+  SELECT * INTO v_old FROM raw_materials WHERE id = p_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Material not found'; END IF;
+  IF v_name IS NULL THEN RAISE EXCEPTION 'Material name is required'; END IF;
+  IF v_unit IS NULL THEN RAISE EXCEPTION 'Select or enter a unit of measurement'; END IF;
+
+  UPDATE raw_materials SET
+    name          = v_name,
+    unit          = v_unit,
+    category_id   = CASE WHEN p_payload ? 'category_id' THEN NULLIF(p_payload->>'category_id', '')::uuid ELSE category_id END,
+    supplier_id   = CASE WHEN p_payload ? 'supplier_id' THEN NULLIF(p_payload->>'supplier_id', '')::uuid ELSE supplier_id END,
+    brand_id      = CASE WHEN p_payload ? 'brand_id' THEN NULLIF(p_payload->>'brand_id', '')::uuid ELSE brand_id END,
+    reorder_level = CASE WHEN p_payload ? 'reorder_level' THEN COALESCE((p_payload->>'reorder_level')::numeric, 0) ELSE reorder_level END,
+    minimum_stock = CASE WHEN p_payload ? 'minimum_stock' THEN COALESCE((p_payload->>'minimum_stock')::numeric, 0) ELSE minimum_stock END,
+    remarks       = CASE WHEN p_payload ? 'remarks' THEN NULLIF(btrim(COALESCE(p_payload->>'remarks', '')), '') ELSE remarks END,
+    updated_at    = now()
+  WHERE id = p_id
+  RETURNING * INTO v_new;
+
+  INSERT INTO audit_logs (user_id, factory_id, action, entity, entity_id, old_value, new_value)
+  VALUES (v_uid, v_old.factory_id, 'update', 'raw_materials', p_id::text,
+          jsonb_build_object('name', v_old.name, 'unit', v_old.unit, 'category_id', v_old.category_id,
+                             'supplier_id', v_old.supplier_id, 'brand_id', v_old.brand_id,
+                             'reorder_level', v_old.reorder_level, 'minimum_stock', v_old.minimum_stock,
+                             'remarks', v_old.remarks),
+          jsonb_build_object('name', v_new.name, 'unit', v_new.unit, 'category_id', v_new.category_id,
+                             'supplier_id', v_new.supplier_id, 'brand_id', v_new.brand_id,
+                             'reorder_level', v_new.reorder_level, 'minimum_stock', v_new.minimum_stock,
+                             'remarks', v_new.remarks));
+  RETURN jsonb_build_object('id', v_new.id, 'name', v_new.name, 'unit', v_new.unit);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.update_raw_material(uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_raw_material(uuid, jsonb) TO authenticated;

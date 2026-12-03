@@ -44,7 +44,9 @@ export function BagQty({
 }) {
   if (value == null) return <span className="text-muted-foreground">—</span>;
   const split = splitBags(Number(value), perBag);
-  const pieces = `${num(Number(value))} ${unit ?? ""}`;
+  // With a bag size the quantity is in pieces, whatever unit the material
+  // was registered in (some preforms still say "Bag").
+  const pieces = `${num(Number(value))} ${split ? "pcs" : (unit ?? "")}`;
   if (split && bagsFirst) {
     return (
       <span className={className}>

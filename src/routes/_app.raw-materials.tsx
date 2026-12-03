@@ -1458,11 +1458,14 @@ function MaterialForm({
         throw new Error("Give a reason for changing the grams per preform");
       let materialId = editing?.id ?? null;
       if (editing) {
-        // The brand goes in only when it changed: until the database grants
-        // it (20261023150000), writing brand_id at all is refused.
-        const { brand_id, ...rest } = payload;
-        const update = brand_id === (editing.brand_id ?? null) ? rest : payload;
-        const { error } = await supabase.from("raw_materials").update(update).eq("id", editing.id);
+        // Saved by update_raw_material (20261203110000): a direct table
+        // update was silently dropped when the account's rights did not pass
+        // the table rule, so the Store's edits never saved.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
+        const { error } = await (supabase as any).rpc("update_raw_material", {
+          p_id: editing.id,
+          p_payload: payload,
+        });
         if (error) throw error;
       } else {
         // New materials still go through the request_new_material RPC (it's
