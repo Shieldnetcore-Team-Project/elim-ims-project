@@ -75,6 +75,7 @@ export function MarketerTierSelect({
     onSuccess: (t) => {
       toast.success(`${name}: Status ${t}`);
       void qc.invalidateQueries({ queryKey: ["marketer-tiers"] });
+      void qc.invalidateQueries({ queryKey: ["commission-reps"] });
       void qc.invalidateQueries({ queryKey: ["dist-reps"] });
       void qc.invalidateQueries({ queryKey: ["marketer-tier-commission"] });
       void qc.invalidateQueries({ queryKey: ["remittance-commission"] });

@@ -39,3 +39,22 @@ BEGIN
   EXCEPTION WHEN others THEN ok := SQLERRM LIKE '%Insufficient%'; END;
   PERFORM pg_temp.check(ok, 'no rights refused');
 END $$;
+
+-- @@ Test 3: commission due = status commission x band (Status A, 50.09% -> 100,000)
+DO $$
+DECLARE r record; f uuid := 'f9d50000-0000-0000-0000-000000000001';
+BEGIN
+  PERFORM set_config('test.uid', 'a9d50000-0000-0000-0000-000000000001', false);
+  INSERT INTO sales_reps(id, factory_id, full_name, status, kind, commission_tier) VALUES
+    ('c9d50000-0000-0000-0000-000000000002', f, 'ABC Alpha', 'active', 'rep', 'A');
+  INSERT INTO rep_remittances(factory_id, sales_rep_id, amount, remittance_date, remittance_number)
+  VALUES (f, 'c9d50000-0000-0000-0000-000000000002', 11019900, CURRENT_DATE, 'ABC-R-2');
+  SELECT * INTO r FROM public.marketer_period_commission(f, CURRENT_DATE, CURRENT_DATE)
+   WHERE sales_rep_id = 'c9d50000-0000-0000-0000-000000000002';
+  PERFORM pg_temp.check(r.achievement = 50.09 AND r.band = 50 AND r.full_commission = 200000 AND r.commission = 100000,
+                        'A at 50.09%: ' || row_to_json(r)::text);
+  -- Status C reached 100% -> 45,000
+  SELECT * INTO r FROM public.marketer_period_commission(f, CURRENT_DATE, CURRENT_DATE)
+   WHERE sales_rep_id = 'c9d50000-0000-0000-0000-000000000001';
+  PERFORM pg_temp.check(r.commission = 45000, 'C at 100%: ' || row_to_json(r)::text);
+END $$;

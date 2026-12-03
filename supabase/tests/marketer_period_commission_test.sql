@@ -30,10 +30,10 @@ BEGIN
     (f, a, 999, '2027-01-02', 'RM-MP-4');
   SELECT * INTO r FROM public.marketer_period_commission(f, '2026-12-01', '2026-12-31') WHERE sales_rep_id = a;
   PERFORM pg_temp.check(r.target = 22000000 AND r.remitted = 11019900 AND r.achievement = 50.09
-                        AND r.band = 50 AND r.commission = 275497.50, 'Alpha: ' || row_to_json(r)::text);
-  -- Status B: 7,700,000 / 11,000,000 = 70% -> band 70 -> 7,700,000 x 2% x 70% = 107,800
+                        AND r.band = 50 AND r.commission = 0, 'Alpha: ' || row_to_json(r)::text);
+  -- No status: no commission (20261203190000). Status B: 7,700,000 / 11,000,000 = 70% -> band 70 -> 100,000 x 70% = 70,000
   SELECT * INTO r FROM public.marketer_period_commission(f, '2026-12-01', '2026-12-31') WHERE sales_rep_id = b;
-  PERFORM pg_temp.check(r.target = 11000000 AND r.achievement = 70 AND r.band = 70 AND r.commission = 107800,
+  PERFORM pg_temp.check(r.target = 11000000 AND r.achievement = 70 AND r.band = 70 AND r.commission = 70000,
                         'Beta: ' || row_to_json(r)::text);
   -- Every active marketer is listed, even with nothing.
   PERFORM pg_temp.check((SELECT count(*) FROM public.marketer_period_commission(f, '2026-12-01', '2026-12-31')) = 3,
