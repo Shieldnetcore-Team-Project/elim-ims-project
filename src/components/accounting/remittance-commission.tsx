@@ -79,6 +79,13 @@ export function RemittanceCommission({
         "marketer_period_commission" as never,
         { p_factory: factoryId, p_from: from, p_to: to } as never,
       );
+      if (
+        error &&
+        (error.code === "PGRST202" || /could not find the function/i.test(error.message))
+      )
+        throw new Error(
+          "The monthly commission needs SQL 20261203140000 run in the Supabase SQL Editor first.",
+        );
       if (error) throw error;
       return ((data ?? []) as unknown as Row[]).map((r) => ({
         ...r,

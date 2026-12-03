@@ -1339,6 +1339,9 @@ function BackToPicker({ onBack }: { onBack: () => void }) {
   );
 }
 
+const missingFn = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === "PGRST202" || /could not find the function/i.test(e.message ?? ""));
+
 function MaterialForm({
   factoryId,
   suppliers,
@@ -1466,7 +1469,16 @@ function MaterialForm({
           p_id: editing.id,
           p_payload: payload,
         });
-        if (error) throw error;
+        if (missingFn(error)) {
+          // That SQL not run yet: save straight to the table as before.
+          const { brand_id, ...rest } = payload;
+          const update = brand_id === (editing.brand_id ?? null) ? rest : payload;
+          const { error: e2 } = await supabase
+            .from("raw_materials")
+            .update(update)
+            .eq("id", editing.id);
+          if (e2) throw e2;
+        } else if (error) throw error;
       } else {
         // New materials still go through the request_new_material RPC (it's
         // the only thing with INSERT privilege on raw_materials — direct

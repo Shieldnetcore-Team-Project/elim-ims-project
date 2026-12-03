@@ -92,6 +92,9 @@ export const Route = createFileRoute("/_app/sales")({
   ),
 });
 
+const missingFn = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === "PGRST202" || /could not find the function/i.test(e.message ?? ""));
+
 type PaymentMethod = "cash" | "transfer" | "pos" | "card" | "cheque" | "credit";
 
 type Product = {
@@ -315,7 +318,7 @@ function SalesPage() {
 
   const sales = useQuery({
     queryKey: ["sales-list", factoryId, warehouseView ? "warehouse" : "pos"],
-    enabled: !!factoryId,
+    enabled: !!factoryId && (warehouseView || outlets.isSuccess),
     queryFn: async () => {
       // POS: the shop's sales come from retail_pos_sales (20261203110000), so
       // the Retail Shop staff see them even without read access to every sale.
@@ -325,8 +328,12 @@ function SalesPage() {
           p_factory: factoryId,
           p_limit: 200,
         });
-        if (error) throw error;
-        return (data ?? []) as SaleRow[];
+        // Until that SQL is run on the live database the function is
+        // missing: fall back to reading the shop's sales directly.
+        if (!missingFn(error)) {
+          if (error) throw error;
+          return (data ?? []) as SaleRow[];
+        }
       }
       let query = supabase
         .from("sales")
@@ -337,7 +344,12 @@ function SalesPage() {
         // Super admins can also read soft-deleted sales (Admin → Deleted
         // Sales); they don't belong in the live list.
         .is("deleted_at", null);
-      query = query.is("sales_rep_id", null);
+      if (warehouseView) query = query.is("sales_rep_id", null);
+      else {
+        const outletIds = (outlets.data ?? []).map((o) => o.id);
+        if (outletIds.length === 0) return [] as SaleRow[];
+        query = query.in("sales_rep_id", outletIds);
+      }
       const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return (data ?? []) as unknown as SaleRow[];
