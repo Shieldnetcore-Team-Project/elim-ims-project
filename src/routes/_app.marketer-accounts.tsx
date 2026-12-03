@@ -25,7 +25,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { FileDown, Loader2, Printer, Search, ShieldAlert } from "lucide-react";
+import { FileDown, Loader2, Plus, Printer, Search, ShieldAlert } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Dialog } from "@/components/ui/dialog";
+import { RepDialog } from "@/routes/_app.distribution";
 
 // Marketer Management: every marketer (and the company retail outlet) with
 // their headline figures. Clicking a name opens that marketer's profile —
@@ -58,6 +61,11 @@ function MarketerAccountsPage() {
   const canSetTier = useCanSetMarketerTier();
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  // Add a marketer from here (user, 2026-12-03): the same form as before
+  // (RepDialog); the code SR-.. is given automatically.
+  const qc = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const canAdd = perms.canCreate("distribution");
 
   const rows = useMemo(() => {
     const k = search.trim().toLowerCase();
@@ -142,6 +150,11 @@ function MarketerAccountsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canAdd && (
+            <Button size="sm" className="gap-2" onClick={() => setAdding(true)}>
+              <Plus className="h-4 w-4" /> Add Marketer
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -180,6 +193,22 @@ function MarketerAccountsPage() {
           </Button>
         </div>
       </div>
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        {adding && (
+          <RepDialog
+            factoryId={factoryId}
+            rep={null}
+            onDone={() => {
+              setAdding(false);
+              void qc.invalidateQueries({ queryKey: ["mkt-directory"] });
+              void qc.invalidateQueries({ queryKey: ["marketer-tiers"] });
+              void qc.invalidateQueries({ queryKey: ["commission-reps"] });
+              void qc.invalidateQueries({ queryKey: ["dist-reps"] });
+            }}
+          />
+        )}
+      </Dialog>
 
       <Card className="rounded-2xl">
         <CardContent className="flex flex-wrap items-center gap-3 pt-6">

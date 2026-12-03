@@ -422,7 +422,7 @@ export function RepsTab({
   );
 }
 
-function RepDialog({
+export function RepDialog({
   factoryId,
   rep,
   detailsOnly = false,
