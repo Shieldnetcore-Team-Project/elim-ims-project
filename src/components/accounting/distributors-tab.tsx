@@ -9,6 +9,7 @@ import { useFactorySettings } from "@/lib/use-factory";
 import { printSaleInvoice } from "@/lib/invoice";
 import { generateReceiptPdf } from "@/lib/pdf";
 import { CustomerPaymentDialog } from "./customer-payment-dialog";
+import { AddDistributorButton } from "./add-distributor";
 import { EditCustomerContactButton } from "@/components/customers/edit-customer-contact";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -146,6 +147,7 @@ export function DistributorsTab({ factoryId, currency }: { factoryId: string; cu
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle>Distributor/Office Delivery accounts</CardTitle>
           <div className="flex flex-wrap items-center gap-3">
+            <AddDistributorButton factoryId={factoryId} />
             <label className="flex items-center gap-2 text-sm">
               <Checkbox checked={owingOnly} onCheckedChange={(v) => setOwingOnly(v === true)} />
               Owing only
