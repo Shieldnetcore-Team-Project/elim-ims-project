@@ -1,4 +1,9 @@
 import { useState } from "react";
+import {
+  MarketerTierSelect,
+  useCanSetMarketerTier,
+} from "@/components/accounting/marketer-tier-select";
+import type { MarketerTier } from "@/lib/marketer-tiers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Printer, Save } from "lucide-react";
@@ -47,7 +52,13 @@ type Row = {
   full_commission: number;
   commission: number;
 };
-type Rep = { id: string; full_name: string; code: string | null; commission_rate: number };
+type Rep = {
+  id: string;
+  full_name: string;
+  code: string | null;
+  commission_rate: number;
+  commission_tier: MarketerTier | null;
+};
 
 const n = (v: unknown) => Number(v ?? 0);
 
@@ -65,6 +76,7 @@ export function RemittanceCommission({
   const canSetRates =
     perms.canWrite("payments") || perms.canWrite("debts") || perms.canApprove("distribution");
   const settings = useFactorySettings(factoryId);
+  const canSetTier = useCanSetMarketerTier();
   useRealtimeInvalidate(
     ["stock_dispatches", "rep_returns", "rep_remittances", "sales_reps"],
     [["remittance-commission"], ["commission-reps"]],
@@ -130,7 +142,7 @@ export function RemittanceCommission({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("sales_reps")
-        .select("id,full_name,code,commission_rate" as never)
+        .select("id,full_name,code,commission_rate,commission_tier" as never)
         .eq("factory_id", factoryId)
         .eq("kind", "rep")
         .eq("status", "active")
@@ -262,6 +274,12 @@ export function RemittanceCommission({
                 <span className="text-sm font-medium">
                   {r.code ? `${r.full_name} (${r.code})` : r.full_name}
                 </span>
+                <MarketerTierSelect
+                  repId={r.id}
+                  name={r.full_name}
+                  tier={r.commission_tier}
+                  canSet={canSetTier}
+                />
                 {canSetRates ? (
                   <>
                     <Input

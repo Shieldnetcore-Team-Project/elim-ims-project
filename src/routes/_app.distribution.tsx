@@ -1,4 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import {
+  MarketerTierSelect,
+  useCanSetMarketerTier,
+  useMarketerTiers,
+} from "@/components/accounting/marketer-tier-select";
 import { MARKETER_TIERS, tierText, type MarketerTier } from "@/lib/marketer-tiers";
 import { Fragment, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -2716,6 +2721,10 @@ export function AccountsTab({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const selectedRep = reps.find((rep) => rep.id === repId);
+  // Commission status A / B / C per marketer (2026-12-03).
+  const tiers = useMarketerTiers(factoryId);
+  const canSetTier = useCanSetMarketerTier();
+  const marketers = reps.filter((r) => r.kind === "rep" && r.status === "active");
 
   return (
     <div className="space-y-4">
@@ -2736,6 +2745,17 @@ export function AccountsTab({
               </SelectContent>
             </Select>
           </div>
+          {selectedRep?.kind === "rep" && (
+            <div>
+              <Label>Commission status</Label>
+              <MarketerTierSelect
+                repId={selectedRep.id}
+                name={selectedRep.full_name}
+                tier={tiers.data?.get(selectedRep.id)}
+                canSet={canSetTier}
+              />
+            </div>
+          )}
           <div>
             <Label>From</Label>
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -2780,6 +2800,35 @@ export function AccountsTab({
           <CardContent className="pt-6 text-sm text-muted-foreground">
             Select a marketer or outlet above to view its account details, transactions, customers,
             and customer statement printouts.
+          </CardContent>
+        </Card>
+      )}
+
+      {!selectedRep && marketers.length > 0 && (
+        <Card className="rounded-2xl">
+          <CardContent className="space-y-3 pt-6">
+            <div>
+              <p className="font-medium">Marketers&apos; commission status</p>
+              <p className="text-xs text-muted-foreground">
+                {MARKETER_TIERS.map((t) => tierText(t)).join(" | ")}
+              </p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {marketers.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2"
+                >
+                  <span className="text-sm font-medium">{repLabel(r)}</span>
+                  <MarketerTierSelect
+                    repId={r.id}
+                    name={r.full_name}
+                    tier={tiers.data?.get(r.id)}
+                    canSet={canSetTier}
+                  />
+                </div>
+              ))}
+            </div>
           </CardContent>
         </Card>
       )}
