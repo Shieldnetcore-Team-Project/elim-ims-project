@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMyRoles, usePermissions } from "@/lib/permissions";
 import { generateCashRequisitionPdf, type CompanyLike } from "@/lib/pdf";
+import { supabase } from "@/integrations/supabase/client";
 import { db } from "./shared";
 
 // Maintenance › Requests as a Cash Requisition (user, 2026-11-21): items with
@@ -110,8 +111,26 @@ export function useRequisitionRole() {
   const roles = useMyRoles().data ?? [];
   const { can } = usePermissions();
   const admin = roles.includes("super_admin");
+  // Accounts as the database decides it (is_requisition_accounts): the
+  // accountant role, Admin, or Finance approve/post granted on the account
+  // (20261203170000 -- Kubwa's Accounts has rights on her account, not the role).
+  const dbAccounts = useQuery({
+    queryKey: ["is-requisition-accounts"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) return false;
+      const { data, error } = await db.rpc("is_requisition_accounts", { p_uid: auth.user.id });
+      if (error) return false;
+      return data === true;
+    },
+  });
   return {
-    isAccounts: admin || roles.includes("accountant") || can("finance", "approve"),
+    isAccounts:
+      admin ||
+      roles.includes("accountant") ||
+      can("finance", "approve") ||
+      dbAccounts.data === true,
     isChairman: admin || roles.includes("chairman"),
   };
 }
