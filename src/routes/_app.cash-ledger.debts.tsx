@@ -382,6 +382,7 @@ export function DebtsPage() {
         name: settings.data?.company_name ?? "Elim Table Water",
         address: settings.data?.address,
         phone: settings.data?.phone,
+        email: settings.data?.email,
         logo_url: settings.data?.logo_url,
       },
       customer: {

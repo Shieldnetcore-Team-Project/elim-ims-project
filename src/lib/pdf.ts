@@ -164,6 +164,73 @@ export function drawCentredCompany(
   return y;
 }
 
+// Statements use the invoice's layout (user, 2026-12-03: "use the invoice
+// layout for the statement too in the entire system"): logo centred (the
+// company name only when there is no logo), address and phone · email
+// centred in small type, a dashed rule, the title centred in bold, the
+// statement's details on the left, then a solid rule. Returns the y the body
+// starts at. Same sizes and spacing as generateInvoicePdf's A4 page.
+export async function drawInvoiceStyleHeader(
+  doc: jsPDF,
+  company: {
+    name?: string | null;
+    address?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    logo_url?: string | null;
+  },
+  title: string,
+  details: string[],
+): Promise<number> {
+  const W = doc.internal.pageSize.getWidth();
+  const M = 40;
+  const contentW = W - M * 2;
+  const center = W / 2;
+  let y = M;
+  const centred = (text: string, gap: number) => {
+    (doc.splitTextToSize(text, contentW) as string[]).forEach((ln) => {
+      doc.text(ln, center, y, { align: "center" });
+      y += gap;
+    });
+  };
+  const logo = await resolveLogo(company.logo_url);
+  if (logo) {
+    const ratio = Math.min(90 / logo.width, 50 / logo.height, 1);
+    const w = logo.width * ratio,
+      h = logo.height * ratio;
+    doc.addImage(logo.dataUrl, "PNG", center - w / 2, y, w, h);
+    y += h + 8;
+  } else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    centred(company.name || "Company", 14);
+  }
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  if (company.address) centred(company.address, 11);
+  const contact = [company.phone, company.email].filter(Boolean).join(" · ");
+  if (contact) centred(contact, 11);
+
+  y += 4;
+  doc.setLineDashPattern([2, 1], 0);
+  doc.line(M, y, W - M, y);
+  doc.setLineDashPattern([], 0);
+  y += 12;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  centred(title, 14);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  for (const d of details.filter(Boolean))
+    (doc.splitTextToSize(d, contentW) as string[]).forEach((ln) => {
+      doc.text(ln, M, y);
+      y += 11;
+    });
+  doc.line(M, y, W - M, y);
+  return y + 14;
+}
+
 // ---------------------------------------------------------------------------
 // The factory letterhead every printed REPORT uses (user, 2026-11-16 for QC /
 // Warehouse / Production; 2026-11-17 "change all report printing color and
@@ -922,6 +989,7 @@ export async function generateDebtStatementPdf(opts: {
     name: string;
     address?: string | null;
     phone?: string | null;
+    email?: string | null;
     logo_url?: string | null;
   };
   customer: { name: string; phone?: string | null; address?: string | null };
@@ -942,26 +1010,23 @@ export async function generateDebtStatementPdf(opts: {
   const doc = new jsPDF({ unit: "pt", format: "a4" });
   const currency = opts.currency ?? "NGN";
 
-  let top = await drawLogoHeader(doc, opts.company.logo_url, 50);
-  top = drawCentredCompany(doc, opts.company.name, opts.company.address, top, 18, 10) + 16;
+  // Invoice layout (user, 2026-12-03).
+  let y = await drawInvoiceStyleHeader(doc, opts.company, "DEBT STATEMENT", [
+    opts.invoice_number ? `Invoice: ${opts.invoice_number}` : "",
+    `Status: ${opts.status.toUpperCase()}`,
+  ]);
+  doc.setFontSize(8);
+  for (const l of [
+    `Debtor: ${opts.customer.name}`,
+    opts.customer.phone ?? "",
+    opts.customer.address ?? "",
+  ].filter(Boolean)) {
+    doc.text(l, 40, y);
+    y += 11;
+  }
+  doc.line(40, y, doc.internal.pageSize.getWidth() - 40, y);
+  y += 16;
   doc.setFontSize(10);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 32);
-
-  doc.setFontSize(20);
-  doc.text("DEBT STATEMENT", 555, top, { align: "right" });
-  doc.setFontSize(10);
-  if (opts.invoice_number)
-    doc.text(`Invoice: ${opts.invoice_number}`, 555, top + 18, { align: "right" });
-  doc.text(`Status: ${opts.status.toUpperCase()}`, 555, top + 32, { align: "right" });
-
-  doc.setFontSize(11);
-  doc.text("Debtor:", 40, top + 60);
-  doc.setFontSize(10);
-  doc.text(opts.customer.name, 40, top + 74);
-  if (opts.customer.phone) doc.text(opts.customer.phone, 40, top + 88);
-  if (opts.customer.address) doc.text(opts.customer.address, 40, top + 102);
-
-  let y = top + 130;
   if (opts.products && opts.products.length > 0) {
     autoTable(doc, {
       startY: y,
@@ -1761,6 +1826,7 @@ export async function generateCustomerStatementPdf(
       name: string;
       address?: string | null;
       phone?: string | null;
+      email?: string | null;
       logo_url?: string | null;
     };
     customer: { name: string; phone?: string | null; address?: string | null };
@@ -1778,18 +1844,12 @@ export async function generateCustomerStatementPdf(
   const pageW = doc.internal.pageSize.getWidth();
   const right = pageW - 40;
 
-  let top = await drawLogoHeader(doc, opts.company.logo_url, 44);
-  top = drawCentredCompany(doc, opts.company.name, opts.company.address, top, 16, 9) + 14;
-  doc.setFontSize(9);
-  if (opts.company.phone) doc.text(opts.company.phone, 40, top + 26);
-
-  doc.setFontSize(18);
-  doc.text("CUSTOMER ACCOUNT STATEMENT", right, top, { align: "right" });
-  doc.setFontSize(9);
-  doc.text(`Period: ${opts.periodLabel}`, right, top + 14, { align: "right" });
-  doc.text(`Generated ${new Date().toLocaleString()}`, right, top + 26, { align: "right" });
-
-  let y = top + 52;
+  // Invoice layout (user, 2026-12-03).
+  let y =
+    (await drawInvoiceStyleHeader(doc, opts.company, "CUSTOMER ACCOUNT STATEMENT", [
+      `Period: ${opts.periodLabel}`,
+      `Generated ${new Date().toLocaleString()}`,
+    ])) + 6;
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
   doc.text(opts.customer.name, 40, y);

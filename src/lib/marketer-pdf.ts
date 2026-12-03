@@ -1,6 +1,12 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { drawCentredCompany, drawLogoHeader, pdfMoney, type PdfAction } from "./pdf";
+import {
+  drawCentredCompany,
+  drawInvoiceStyleHeader,
+  drawLogoHeader,
+  pdfMoney,
+  type PdfAction,
+} from "./pdf";
 import type {
   CustomerReportRow,
   CustomerStatement,
@@ -16,11 +22,16 @@ type Company = {
   name: string;
   address?: string | null;
   phone?: string | null;
+  email?: string | null;
   logo_url?: string | null;
 };
 
 const qty = (v: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(v);
 const HEAD: [number, number, number] = [30, 41, 59];
+
+// Statements (marketer, customer) use the invoice layout (user, 2026-12-03).
+const statementHeader = (doc: jsPDF, company: Company, title: string, lines: string[]) =>
+  drawInvoiceStyleHeader(doc, company, title, lines);
 
 async function letterhead(doc: jsPDF, company: Company, title: string, lines: string[]) {
   const pageW = doc.internal.pageSize.getWidth();
@@ -92,12 +103,11 @@ export async function generateMarketerStatementPdf(
   const c = st.cumulative;
   const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
 
-  let y = await letterhead(
+  let y = await statementHeader(
     doc,
     opts.company,
     "MARKETER STATEMENT",
     [
-      `${st.marketer.name}${st.marketer.code ? ` (${st.marketer.code})` : ""}`,
       `Period: ${opts.periodLabel}`,
       st.marketer.territory ? `Territory: ${st.marketer.territory}` : "",
       `Records from: ${fmtDate(st.first_activity)}`,
@@ -280,7 +290,7 @@ export async function generateCustomerAccountPdf(
   const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "landscape" });
   const pageW = doc.internal.pageSize.getWidth();
 
-  let y = await letterhead(doc, opts.company, "CUSTOMER STATEMENT", [
+  let y = await statementHeader(doc, opts.company, "CUSTOMER STATEMENT", [
     `Period: ${opts.periodLabel}`,
     st.marketer
       ? `Marketer: ${st.marketer.name}${st.marketer.code ? ` (${st.marketer.code})` : ""}`
@@ -529,6 +539,7 @@ export function companyOf(
         company_name?: string | null;
         address?: string | null;
         phone?: string | null;
+        email?: string | null;
         logo_url?: string | null;
       }
     | null
@@ -538,6 +549,7 @@ export function companyOf(
     name: s?.company_name ?? "Elim Table Water",
     address: s?.address,
     phone: s?.phone,
+    email: s?.email,
     logo_url: s?.logo_url,
   };
 }
