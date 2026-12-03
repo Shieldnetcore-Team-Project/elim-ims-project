@@ -21,7 +21,7 @@ DECLARE
 BEGIN
   FOR x IN SELECT * FROM (VALUES ('AUTOMATIC LABEL-50CL', 45::numeric, 'Roll'),
                                  ('JUG TAMPER PROOF', 17200, 'Piece'),
-                                 ('JUG PREFORM', 16, 'Carton'),
+                                 ('JUG PREFORM', 416, 'Piece'),
                                  ('PREFORM 14.8GM [SENTRIC 30MM]', 13, 'Bag')) AS t(n, q, u)
   LOOP
     SELECT * INTO m FROM raw_materials WHERE factory_id = v_f AND name = x.n;

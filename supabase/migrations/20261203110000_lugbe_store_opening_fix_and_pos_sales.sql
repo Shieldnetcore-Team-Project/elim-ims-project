@@ -5,7 +5,9 @@
 -- the units to what is here":
 --   AUTOMATIC LABEL-50CL        45      Roll    (was 50 Carton, then -5 adjusted)
 --   JUG TAMPER PROOF            17,200  Piece   (was 19,200, then -2,000 adjusted)
---   JUG PREFORM                 16      Carton
+--   JUG PREFORM                 16      cartons, kept in PIECES (user, 3 Dec:
+--                                       "JUG PREFORM in Stella's system is pieces")
+--                                       = 16 x 26 pcs per carton = 416 Piece
 --   PREFORM 14.8GM [SENTRIC]    13      Bag     (in pieces if it has a bag size,
 --                                                 as every Lugbe preform is kept)
 -- For each material (Lugbe only, matched by name ignoring case/punctuation):
@@ -30,6 +32,8 @@ DECLARE
   v_n int;
   v_target numeric;
   v_unit text;
+  v_per numeric;
+  v_cost_div numeric;
   v_old_open numeric;
   v_adj numeric;
   v_open_id uuid;
@@ -42,11 +46,11 @@ BEGIN
 
   FOR l IN
     SELECT * FROM (VALUES
-      (1, 'AUTOMATIC LABEL-50CL',          45::numeric, 'Roll',   false),
-      (2, 'JUG TAMPER PROOF',              17200,       'Piece',  false),
-      (3, 'JUG PREFORM',                   16,          'Carton', false),
-      (4, 'PREFORM 14.8GM [SENTRIC 30MM]', 13,          'Bag',    true)
-    ) AS t(ord, name, qty, unit, in_bags)
+      (1, 'AUTOMATIC LABEL-50CL',          45::numeric, 'Roll',   false, NULL::numeric),
+      (2, 'JUG TAMPER PROOF',              17200,       'Piece',  false, NULL),
+      (3, 'JUG PREFORM',                   16,          'Carton', true,  26),
+      (4, 'PREFORM 14.8GM [SENTRIC 30MM]', 13,          'Bag',    true,  NULL)
+    ) AS t(ord, name, qty, unit, in_bags, def_per)
     ORDER BY ord
   LOOP
     v_n := (SELECT count(*) FROM raw_materials r
@@ -63,11 +67,19 @@ BEGIN
        AND lower(regexp_replace(r.name, '[^a-zA-Z0-9]', '', 'g'))
          = lower(regexp_replace(l.name, '[^a-zA-Z0-9]', '', 'g'));
 
-    -- Bags of a preform with a bag size are kept in pieces (20261202110000).
-    IF l.in_bags AND COALESCE(m.pieces_per_bag, 0) > 0 THEN
-      v_target := l.qty * m.pieces_per_bag;
+    -- Packs of a preform with a pack size are kept in pieces (20261202110000);
+    -- the Jug Preform falls back to the sheet's 26 pcs per carton. A unit
+    -- cost per pack becomes per piece, so the stock value holds.
+    v_per := COALESCE(NULLIF(m.pieces_per_bag, 0), l.def_per);
+    v_cost_div := 1;
+    IF l.in_bags AND COALESCE(v_per, 0) > 0 THEN
+      v_target := l.qty * v_per;
       v_unit := 'Piece';
+      IF lower(btrim(COALESCE(m.unit, ''))) NOT IN ('piece', 'pieces', 'pcs') THEN
+        v_cost_div := v_per;
+      END IF;
     ELSE
+      v_per := m.pieces_per_bag;
       v_target := l.qty;
       v_unit := l.unit;
     END IF;
@@ -90,11 +102,12 @@ BEGIN
     IF v_open_id IS NULL THEN
       INSERT INTO raw_material_movements (factory_id, material_id, movement_type, quantity, unit_cost, reference,
                                           reason, user_id, quantity_before, quantity_after, created_at)
-      VALUES (v_f, m.id, 'opening_balance', v_target, COALESCE(m.unit_cost, 0), v_ref,
+      VALUES (v_f, m.id, 'opening_balance', v_target, round(COALESCE(m.unit_cost, 0) / v_cost_div, 4), v_ref,
               'Opening stock (Lugbe Store, replaced 3 Dec 2026)', auth.uid(), 0, v_target, v_at);
     ELSE
       UPDATE raw_material_movements
          SET quantity = v_target, quantity_before = 0, quantity_after = v_target,
+             unit_cost = CASE WHEN unit_cost IS NULL THEN NULL ELSE round(unit_cost / v_cost_div, 4) END,
              reason = 'Opening stock (Lugbe Store, replaced 3 Dec 2026)'
        WHERE id = v_open_id;
     END IF;
@@ -103,8 +116,10 @@ BEGIN
     UPDATE raw_materials
        SET opening_stock = v_target,
            current_stock = COALESCE(current_stock, 0) + v_delta,
-           current_value = (COALESCE(current_stock, 0) + v_delta) * COALESCE(unit_cost, 0),
+           unit_cost = round(COALESCE(unit_cost, 0) / v_cost_div, 4),
+           current_value = (COALESCE(current_stock, 0) + v_delta) * round(COALESCE(unit_cost, 0) / v_cost_div, 4),
            unit = v_unit,
+           pieces_per_bag = v_per,
            updated_at = now()
      WHERE id = m.id;
 
