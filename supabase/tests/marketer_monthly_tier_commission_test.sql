@@ -63,7 +63,7 @@ BEGIN
 
   SELECT * INTO b FROM public.marketer_monthly_tier_commission(f, CURRENT_DATE, CURRENT_DATE)
    WHERE sales_rep_id = 'c9d10000-0000-0000-0000-000000000002';
-  PERFORM pg_temp.check(b.target = 11000000 AND b.commission = 90000,
+  PERFORM pg_temp.check(b.target = 11000000 AND b.commission = 100000,  -- 100,000 since 20261203180000
                         'Status B target reached: ' || row_to_json(b)::text);
 END $$;
 

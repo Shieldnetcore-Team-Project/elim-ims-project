@@ -1,4 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { MARKETER_TIERS, tierText, type MarketerTier } from "@/lib/marketer-tiers";
 import { Fragment, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -124,7 +125,7 @@ export type Rep = {
   status: string;
   employee_id: string | null;
   remarks: string | null;
-  commission_tier?: "A" | "B" | null;
+  commission_tier?: MarketerTier | null;
   // 'rep' is a field sales rep; 'outlet' is the company's own retail outlet.
   // Both hold stock dispatched from the Warehouse and sell from it.
   kind: "rep" | "outlet";
@@ -221,11 +222,35 @@ export function RepsTab({
   // (user, 2026-11-08) without Distribution edit rights: update_rep_details.
   const canEditDetails = !canEdit && perms.canView("finance");
   const canDelete = perms.canDelete("distribution");
+  // Commission status A / B / C (set_marketer_commission_tier, 20261203180000).
+  const canSetTier =
+    canEdit ||
+    perms.canApprove("distribution") ||
+    perms.canWrite("payments") ||
+    perms.canWrite("debts") ||
+    perms.canPost("finance");
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["dist-reps"] });
     void qc.invalidateQueries({ queryKey: ["marketer-tier-commission"] });
   };
+
+  const setTier = useMutation({
+    mutationFn: async ({ rep, tier }: { rep: Rep; tier: MarketerTier }) => {
+      const { error } = await supabase.rpc(
+        "set_marketer_commission_tier" as never,
+        { p_rep: rep.id, p_tier: tier } as never,
+      );
+      if (error) throw error;
+      return { rep, tier };
+    },
+    onSuccess: ({ rep, tier }) => {
+      toast.success(`${rep.full_name}: Status ${tier}`);
+      refresh();
+      void qc.invalidateQueries({ queryKey: ["remittance-commission"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   const del = useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
@@ -290,12 +315,32 @@ export function RepsTab({
                   {r.address ?? "—"}
                 </TableCell>
                 <TableCell>
-                  {r.kind === "rep" && r.commission_tier ? (
-                    <Badge variant="outline">Status {r.commission_tier}</Badge>
-                  ) : r.kind === "rep" ? (
-                    <span className="text-muted-foreground">Unassigned</span>
-                  ) : (
+                  {r.kind !== "rep" ? (
                     "—"
+                  ) : canSetTier ? (
+                    // Set the status straight from the list (2026-12-03).
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <Select
+                        value={r.commission_tier ?? ""}
+                        onValueChange={(v) => setTier.mutate({ rep: r, tier: v as MarketerTier })}
+                        disabled={setTier.isPending}
+                      >
+                        <SelectTrigger className="h-8 w-32">
+                          <SelectValue placeholder="Unassigned" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MARKETER_TIERS.map((t) => (
+                            <SelectItem key={t.tier} value={t.tier}>
+                              {tierText(t)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : r.commission_tier ? (
+                    <Badge variant="outline">Status {r.commission_tier}</Badge>
+                  ) : (
+                    <span className="text-muted-foreground">Unassigned</span>
                   )}
                 </TableCell>
                 <TableCell>
@@ -505,15 +550,14 @@ function RepDialog({
             <Label>Commission status</Label>
             <Select value={commissionTier} onValueChange={setCommissionTier}>
               <SelectTrigger>
-                <SelectValue placeholder="Choose Status A or B" />
+                <SelectValue placeholder="Choose Status A, B or C" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="A">
-                  Status A — ₦22,000,000 target · ₦200,000 commission
-                </SelectItem>
-                <SelectItem value="B">
-                  Status B — ₦11,000,000 target · ₦90,000 commission
-                </SelectItem>
+                {MARKETER_TIERS.map((t) => (
+                  <SelectItem key={t.tier} value={t.tier}>
+                    {tierText(t)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -3879,7 +3923,7 @@ type TierCommissionRow = {
   month: string;
   sales_rep_id: string;
   marketer: string;
-  tier: "A" | "B" | null;
+  tier: MarketerTier | null;
   target: number;
   net_posted: number;
   remitted: number;

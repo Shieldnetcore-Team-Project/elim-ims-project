@@ -72,7 +72,7 @@ type TierCommissionRow = {
   month: string;
   sales_rep_id: string;
   marketer: string;
-  tier: "A" | "B" | null;
+  tier: "A" | "B" | "C" | null;
   target: number;
   posted: number;
   returned: number;
@@ -370,7 +370,8 @@ function PerformancePage() {
           <p className="text-sm text-muted-foreground">
             Each calendar month touched by the selected date range is evaluated in full. Eligible
             value is remittances capped at posted value after returns; the full commission is paid
-            once Status A reaches ₦22,000,000 or Status B reaches ₦11,000,000.
+            once the marketer reaches their status target: Status A ₦22,000,000 (₦200,000), Status B
+            ₦11,000,000 (₦100,000), Status C ₦5,500,000 (₦45,000).
           </p>
         </CardHeader>
         <CardContent className="overflow-x-auto">

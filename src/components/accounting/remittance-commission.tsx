@@ -24,7 +24,7 @@ import {
 // Commission on what each marketer remits (user, 2026-11-04; per month against
 // the monthly target since 2026-12-03, marketer_period_commission): per
 // marketer per month, achieved = total remitted x 100 / target, target =
-// 22,000,000 (Status A or no status) or 11,000,000 (Status B)
+// 22,000,000 (Status A or no status), 11,000,000 (Status B), 5,500,000 (Status C)
 // (e.g. 11,019,900 x 100 / 22,000,000 = 50.09%); the band pays its
 // floor (50-59.99% -> 50% ... 100%+ -> 100%, below 50% none);
 // commission = total remitted x the marketer's rate % x band %.
@@ -178,8 +178,7 @@ export function RemittanceCommission({
           year: "numeric",
         })
       : "";
-  const tierLabel = (r: Row) =>
-    r.tier === "B" ? "Status B" : r.tier === "A" ? "Status A" : "No status";
+  const tierLabel = (r: Row) => (r.tier ? `Status ${r.tier}` : "No status");
 
   const print = () =>
     generateReportPdf(
@@ -225,7 +224,7 @@ export function RemittanceCommission({
       "print",
       settings.data,
       [
-        "Per marketer per month: achieved = total remitted in the month x 100 / monthly target (22,000,000 Status A or no status; 11,000,000 Status B).",
+        "Per marketer per month: achieved = total remitted in the month x 100 / monthly target (22,000,000 Status A or no status; 11,000,000 Status B; 5,500,000 Status C).",
         "Commission = total remitted x the marketer's rate x band.",
         "50-59.99% pays 50% of the commission ... 90-99.99% pays 90%, 100% or more pays 100%; below 50% none.",
       ],
@@ -238,10 +237,10 @@ export function RemittanceCommission({
           <CardTitle>Commission on remittances</CardTitle>
           <p className="text-sm text-muted-foreground">
             Per marketer per month: achieved = total remitted in the month × 100 ÷ the monthly
-            target (₦22,000,000 for Status A or no status, ₦11,000,000 for Status B), e.g.
-            11,019,900 × 100 ÷ 22,000,000 = 50.09%. 50–59.99% pays 50% of the commission, 60–69.99%
-            pays 60% … 100% or more pays 100%; below 50% pays nothing. Commission = total remitted ×
-            the marketer&apos;s rate × band.
+            target (₦22,000,000 for Status A or no status, ₦11,000,000 for Status B, ₦5,500,000 for
+            Status C), e.g. 11,019,900 × 100 ÷ 22,000,000 = 50.09%. 50–59.99% pays 50% of the
+            commission, 60–69.99% pays 60% … 100% or more pays 100%; below 50% pays nothing.
+            Commission = total remitted × the marketer&apos;s rate × band.
           </p>
         </div>
         <Button
