@@ -21,14 +21,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-// Commission on what each marketer remits (user, 2026-11-04;
-// marketer_daily_commission, 20261104250000): per marketer per day,
-// achievement = remitted / target x 100, target = posted less returned; the
-// band pays its floor (50-59.99% -> 50% ... 100%+ -> 100%, below 50% none);
-// commission = remitted x the marketer's rate % x band %.
+// Commission on what each marketer remits (user, 2026-11-04; per month against
+// the monthly target since 2026-12-03, marketer_period_commission): per
+// marketer per month, achieved = total remitted x 100 / target, target =
+// 22,000,000 (Status A or no status) or 11,000,000 (Status B)
+// (e.g. 11,019,900 x 100 / 22,000,000 = 50.09%); the band pays its
+// floor (50-59.99% -> 50% ... 100%+ -> 100%, below 50% none);
+// commission = total remitted x the marketer's rate % x band %.
+// The day-by-day breakdown (marketer_daily_commission) is shown below it.
 
 type Row = {
-  day: string;
+  day?: string;
+  month?: string;
+  tier?: string | null;
   sales_rep_id: string;
   marketer: string;
   code: string | null;
@@ -65,9 +70,33 @@ export function RemittanceCommission({
     [["remittance-commission"], ["commission-reps"]],
   );
 
+  const [showDays, setShowDays] = useState(false);
   const rows = useQuery({
-    queryKey: ["remittance-commission", factoryId, from, to],
+    queryKey: ["remittance-commission", "period", factoryId, from, to],
     enabled: !!factoryId && !!from && !!to && from <= to,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "marketer_period_commission" as never,
+        { p_factory: factoryId, p_from: from, p_to: to } as never,
+      );
+      if (error) throw error;
+      return ((data ?? []) as unknown as Row[]).map((r) => ({
+        ...r,
+        rate: n(r.rate),
+        posted: n(r.posted),
+        returned: n(r.returned),
+        target: n(r.target),
+        remitted: n(r.remitted),
+        achievement: r.achievement == null ? null : n(r.achievement),
+        band: n(r.band),
+        full_commission: n(r.full_commission),
+        commission: n(r.commission),
+      }));
+    },
+  });
+  const days = useQuery({
+    queryKey: ["remittance-commission", "days", factoryId, from, to],
+    enabled: showDays && !!factoryId && !!from && !!to && from <= to,
     queryFn: async () => {
       const { data, error } = await supabase.rpc(
         "marketer_daily_commission" as never,
@@ -135,14 +164,25 @@ export function RemittanceCommission({
   const sum = (k: keyof Row) => list.reduce((t, r) => t + n(r[k]), 0);
   const pct = (v: number | null) => (v == null ? "—" : `${v.toFixed(2)}%`);
   const who = (r: Row) => (r.code ? `${r.marketer} (${r.code})` : r.marketer);
+  const monthLabel = (m?: string) =>
+    m
+      ? new Date(`${m.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB", {
+          month: "short",
+          year: "numeric",
+        })
+      : "";
+  const tierLabel = (r: Row) =>
+    r.tier === "B" ? "Status B" : r.tier === "A" ? "Status A" : "No status";
 
   const print = () =>
     generateReportPdf(
       `Marketer Commission on Remittances ${from === to ? from : `${from} to ${to}`}`,
       [
-        { key: "day", label: "Date" },
+        { key: "month", label: "Month" },
         { key: "who", label: "Marketer" },
         { key: "rate", label: "Rate" },
+        { key: "posted", label: "Posted" },
+        { key: "returned", label: "Returned" },
         { key: "target", label: "Target" },
         { key: "remitted", label: "Remitted" },
         { key: "ach", label: "Achieved" },
@@ -151,9 +191,11 @@ export function RemittanceCommission({
       ],
       [
         ...list.map((r) => ({
-          day: r.day,
+          month: monthLabel(r.month),
           who: who(r),
           rate: `${r.rate}%`,
+          posted: money(r.posted),
+          returned: money(r.returned),
           target: money(r.target),
           remitted: money(r.remitted),
           ach: pct(r.achievement),
@@ -161,9 +203,11 @@ export function RemittanceCommission({
           commission: money(r.commission),
         })),
         {
-          day: "Total",
+          month: "Total",
           who: "",
           rate: "",
+          posted: money(sum("posted")),
+          returned: money(sum("returned")),
           target: money(sum("target")),
           remitted: money(sum("remitted")),
           ach: "",
@@ -174,7 +218,8 @@ export function RemittanceCommission({
       "print",
       settings.data,
       [
-        "Achieved = remitted / target (posted less returned) x 100, per marketer per day.",
+        "Per marketer per month: achieved = total remitted in the month x 100 / monthly target (22,000,000 Status A or no status; 11,000,000 Status B).",
+        "Commission = total remitted x the marketer's rate x band.",
         "50-59.99% pays 50% of the commission ... 90-99.99% pays 90%, 100% or more pays 100%; below 50% none.",
       ],
     );
@@ -185,9 +230,11 @@ export function RemittanceCommission({
         <div>
           <CardTitle>Commission on remittances</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Per marketer per day: achieved = remitted ÷ target (posted less returned) × 100.
-            50–59.99% pays 50% of the commission, 60–69.99% pays 60% … 100% or more pays 100%; below
-            50% pays nothing. Commission = remitted × the marketer&apos;s rate × band.
+            Per marketer per month: achieved = total remitted in the month × 100 ÷ the monthly
+            target (₦22,000,000 for Status A or no status, ₦11,000,000 for Status B), e.g.
+            11,019,900 × 100 ÷ 22,000,000 = 50.09%. 50–59.99% pays 50% of the commission, 60–69.99%
+            pays 60% … 100% or more pays 100%; below 50% pays nothing. Commission = total remitted ×
+            the marketer&apos;s rate × band.
           </p>
         </div>
         <Button
@@ -246,7 +293,7 @@ export function RemittanceCommission({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Date</TableHead>
+                <TableHead>Month</TableHead>
                 <TableHead>Marketer</TableHead>
                 <TableHead className="text-right">Rate</TableHead>
                 <TableHead className="text-right">Posted</TableHead>
@@ -260,13 +307,16 @@ export function RemittanceCommission({
             </TableHeader>
             <TableBody>
               {list.map((r) => (
-                <TableRow key={`${r.day}-${r.sales_rep_id}`}>
-                  <TableCell className="whitespace-nowrap">{r.day}</TableCell>
+                <TableRow key={`${r.month}-${r.sales_rep_id}`}>
+                  <TableCell className="whitespace-nowrap">{monthLabel(r.month)}</TableCell>
                   <TableCell className="font-medium">{who(r)}</TableCell>
                   <TableCell className="text-right">{r.rate}%</TableCell>
                   <TableCell className="text-right">{money(r.posted)}</TableCell>
                   <TableCell className="text-right">{money(r.returned)}</TableCell>
-                  <TableCell className="text-right">{money(r.target)}</TableCell>
+                  <TableCell className="text-right">
+                    {money(r.target)}
+                    <div className="text-xs text-muted-foreground">{tierLabel(r)}</div>
+                  </TableCell>
                   <TableCell className="text-right">{money(r.remitted)}</TableCell>
                   <TableCell className="text-right">{pct(r.achievement)}</TableCell>
                   <TableCell className="text-right">{num(r.band)}%</TableCell>
@@ -280,7 +330,7 @@ export function RemittanceCommission({
                       ? "Loading…"
                       : rows.isError
                         ? (rows.error as Error).message
-                        : "Nothing posted or remitted in this period."}
+                        : "No marketers in this factory."}
                   </TableCell>
                 </TableRow>
               )}
@@ -308,6 +358,53 @@ export function RemittanceCommission({
               </TableFooter>
             )}
           </Table>
+        </div>
+
+        {/* Day by day: what was posted, returned and remitted (no commission;
+            commission is worked out on the period totals above). */}
+        <div className="space-y-2">
+          <Button variant="outline" size="sm" onClick={() => setShowDays((v) => !v)}>
+            {showDays ? "Hide day-by-day breakdown" : "Show day-by-day breakdown"}
+          </Button>
+          {showDays && (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Marketer</TableHead>
+                    <TableHead className="text-right">Posted</TableHead>
+                    <TableHead className="text-right">Returned</TableHead>
+                    <TableHead className="text-right">Posted less returned</TableHead>
+                    <TableHead className="text-right">Remitted</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(days.data ?? []).map((r) => (
+                    <TableRow key={`${r.day}-${r.sales_rep_id}`}>
+                      <TableCell className="whitespace-nowrap">{r.day}</TableCell>
+                      <TableCell>{who(r)}</TableCell>
+                      <TableCell className="text-right">{money(r.posted)}</TableCell>
+                      <TableCell className="text-right">{money(r.returned)}</TableCell>
+                      <TableCell className="text-right">{money(r.target)}</TableCell>
+                      <TableCell className="text-right">{money(r.remitted)}</TableCell>
+                    </TableRow>
+                  ))}
+                  {(days.data ?? []).length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">
+                        {days.isLoading
+                          ? "Loading…"
+                          : days.isError
+                            ? (days.error as Error).message
+                            : "Nothing posted or remitted in this period."}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>
