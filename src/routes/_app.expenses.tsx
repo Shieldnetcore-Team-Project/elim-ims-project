@@ -1264,16 +1264,22 @@ function EntryForm({
         if (error) throw error;
       } else {
         const { data: userData } = await supabase.auth.getUser();
-        const { error } = await supabase.from("expenses").insert({
-          ...payload,
-          factory_id: factoryId,
-          recorded_by: userData.user?.id ?? null,
-          submitted_by: userData.user?.id ?? null,
-        });
+        const { data: saved, error } = await supabase
+          .from("expenses")
+          .insert({
+            ...payload,
+            factory_id: factoryId,
+            recorded_by: userData.user?.id ?? null,
+            submitted_by: userData.user?.id ?? null,
+          })
+          .select("status")
+          .single();
         if (error) throw error;
+        // Lugbe accountants' expenses post at once (20261203160000).
+        return (saved as { status?: string } | null)?.status;
       }
     },
-    onSuccess: () => {
+    onSuccess: (savedStatus?: string) => {
       if (type === "cash_in") {
         toast.success(editingCashIn ? "Cash-in entry updated" : "Cash-in entry recorded");
         logAudit({
@@ -1284,7 +1290,13 @@ function EntryForm({
           newValue: { amount, description },
         });
       } else {
-        toast.success(editingExpense ? "Expense updated" : "Expense submitted for approval");
+        toast.success(
+          editingExpense
+            ? "Expense updated"
+            : savedStatus === "posted"
+              ? "Expense posted"
+              : "Expense submitted for approval",
+        );
         logAudit({
           action: editingExpense ? "update" : "create",
           entity: "expenses",
