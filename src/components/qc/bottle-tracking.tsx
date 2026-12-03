@@ -80,7 +80,7 @@ type Named = {
   name: string;
   kind?: string;
   rep?: string | null;
-  // A registered customer with no marketer = Distributor/Office Delivery.
+  // A registered customer = Distributor/Office Delivery (distributor_accounts).
   distributor?: boolean;
 };
 
@@ -170,19 +170,28 @@ export function BottleTrackingPanel() {
     queryKey: ["container-holder-customers", factoryId],
     enabled: !!factoryId,
     queryFn: async () => {
-      const { data } = await supabase
-        .from("customers")
-        .select("id,name,sales_rep_id,registered")
-        .eq("factory_id", factoryId!)
-        .is("removed_at", null)
-        .order("name");
-      return (data ?? []).map((c) => {
+      // container_holder_customers (20261203210000): QC staff without
+      // Customers rights still get the names; before that SQL, the table.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
+      const viaRpc = await (supabase as any).rpc("container_holder_customers", {
+        p_factory: factoryId,
+      });
+      const { data } = !viaRpc.error
+        ? viaRpc
+        : await supabase
+            .from("customers")
+            .select("id,name,sales_rep_id,registered")
+            .eq("factory_id", factoryId!)
+            .is("removed_at", null)
+            .order("name");
+      return ((data ?? []) as { id: string; name: string }[]).map((c) => {
         const x = c as { sales_rep_id?: string | null; registered?: boolean | null };
         return {
           id: c.id,
           name: c.name,
           rep: x.sales_rep_id ?? null,
-          distributor: !!x.registered && !x.sales_rep_id,
+          // Same as the Distributor/Office Delivery accounts: registered.
+          distributor: !!x.registered,
         };
       }) as Named[];
     },
