@@ -3741,6 +3741,36 @@ export function RepAccountView({
     },
   });
 
+  // The four cards, worked out from the sales booked (rep_sales_account,
+  // 20261203200000): balance owed = what customers paid on the marketer's
+  // sales (and credit b/f) less the cash the marketer remitted.
+  const salesAcct = useQuery({
+    queryKey: ["dist-rep-sales-account", repId, from, to],
+    enabled: !!repId,
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
+      const { data, error } = await (supabase as any).rpc("rep_sales_account", {
+        p_rep: repId,
+        p_from: from || null,
+        p_to: to || null,
+      });
+      if (error) return null; // SQL not run yet: the old figures show.
+      const n = (k: string) => Number((data as Record<string, unknown>)?.[k] ?? 0);
+      return {
+        sales_count: n("sales_count"),
+        sales_booked: n("sales_booked"),
+        credit_on_sales: n("credit_on_sales"),
+        credit_bf: n("credit_bf"),
+        credit_bf_outstanding: n("credit_bf_outstanding"),
+        paid_by_customers: n("paid_by_customers"),
+        credit_outstanding: n("credit_outstanding"),
+        cash_remitted: n("cash_remitted"),
+        balance_owed: n("balance_owed"),
+      };
+    },
+  });
+  const sa = salesAcct.data;
+
   const vanStock = useQuery({
     queryKey: ["dist-rep-stock", repId, "van-table"],
     enabled: !!repId,
@@ -3792,7 +3822,7 @@ export function RepAccountView({
           label: "Less: customer payments received on rep credit",
           value: -(s.credit_collected ?? 0),
         },
-        { label: "Balance owed by rep", value: s.net_balance_owed, strong: true },
+        { label: "Balance on goods (goods out basis)", value: s.net_balance_owed, strong: true },
       ]
     : [];
 
@@ -3808,14 +3838,44 @@ export function RepAccountView({
       {s && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Sales booked" value={`${s.sales_count} · ${money(s.sales_value)}`} />
-            <Stat label="Cash remitted" value={money(s.cash_remitted)} />
-            <Stat label="Credit outstanding" value={money(s.credit_outstanding)} />
-            <Stat
-              label="Balance owed by rep"
-              value={money(s.net_balance_owed)}
-              tone={s.net_balance_owed > 0 ? "warn" : "ok"}
-            />
+            {sa ? (
+              <>
+                <Stat
+                  label="Sales booked"
+                  value={`${sa.sales_count} · ${money(sa.sales_booked)}`}
+                  hint={`Paid by customers ${money(sa.paid_by_customers)}`}
+                />
+                <Stat label="Cash remitted" value={money(sa.cash_remitted)} />
+                <Stat
+                  label="Credit outstanding"
+                  value={money(sa.credit_outstanding)}
+                  hint={
+                    sa.credit_bf > 0
+                      ? `On these sales ${money(sa.credit_on_sales)} · credit b/f ${money(sa.credit_bf_outstanding)}`
+                      : "What customers still owe on these sales"
+                  }
+                />
+                <Stat
+                  label={
+                    sa.balance_owed < 0 ? "Remitted more than collected" : "Balance owed by rep"
+                  }
+                  value={money(Math.abs(sa.balance_owed))}
+                  tone={sa.balance_owed > 0 ? "warn" : "ok"}
+                  hint={`Sales ${sa.credit_bf > 0 ? "+ credit b/f " : ""}− credit outstanding − cash remitted`}
+                />
+              </>
+            ) : (
+              <>
+                <Stat label="Sales booked" value={`${s.sales_count} · ${money(s.sales_value)}`} />
+                <Stat label="Cash remitted" value={money(s.cash_remitted)} />
+                <Stat label="Credit outstanding" value={money(s.credit_outstanding)} />
+                <Stat
+                  label="Balance owed by rep"
+                  value={money(s.net_balance_owed)}
+                  tone={s.net_balance_owed > 0 ? "warn" : "ok"}
+                />
+              </>
+            )}
           </div>
 
           {showActivity && (
@@ -4120,7 +4180,17 @@ function RepPerformanceCard({
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "warn" | "ok" }) {
+function Stat({
+  label,
+  value,
+  tone,
+  hint,
+}: {
+  label: string;
+  value: string;
+  tone?: "warn" | "ok";
+  hint?: string;
+}) {
   return (
     <Card className="rounded-2xl">
       <CardContent className="pt-6">
@@ -4132,6 +4202,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "wa
         >
           {value}
         </p>
+        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
       </CardContent>
     </Card>
   );
