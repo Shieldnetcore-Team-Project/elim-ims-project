@@ -3,7 +3,7 @@ import { printReturnNote, returnedQtyText } from "@/lib/return-note-pdf";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireAccess } from "@/components/layout/require-access";
-import { MaintenanceExpenseReviewTab } from "@/components/maintenance/expense-review";
+import { FinanceMaintenanceTab } from "@/components/maintenance/finance-view";
 import { useRequisitionRole } from "@/components/maintenance/requisition";
 import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
@@ -1187,7 +1187,7 @@ function AccountantPage() {
             )}
             <TabsTrigger value="distributors">Distributor/Office Delivery</TabsTrigger>
             {requisitionRole.isAccounts && (
-              <TabsTrigger value="maintenance-expenses">Maintenance expenses</TabsTrigger>
+              <TabsTrigger value="maintenance-expenses">Maintenance</TabsTrigger>
             )}
             {can("customers") && <TabsTrigger value="customers">Customers</TabsTrigger>}
           </TabsList>
@@ -1704,10 +1704,7 @@ function AccountantPage() {
 
         {requisitionRole.isAccounts && (
           <TabsContent value="maintenance-expenses">
-            <MaintenanceExpenseReviewTab
-              factoryId={factoryId}
-              canReview={requisitionRole.isAccounts}
-            />
+            <FinanceMaintenanceTab factoryId={factoryId} canReview={requisitionRole.isAccounts} />
           </TabsContent>
         )}
 
