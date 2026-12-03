@@ -310,15 +310,24 @@ function SalesPage() {
       return (data ?? []) as { id: string; status: string }[];
     },
   });
-  const outletIds = (outlets.data ?? []).map((o) => o.id);
   // New Sale here sells from the shop, as on the Retail Outlet page.
   const shopId = (outlets.data?.find((o) => o.status === "active") ?? outlets.data?.[0])?.id;
 
   const sales = useQuery({
-    queryKey: ["sales-list", factoryId, warehouseView ? "warehouse" : outletIds.join(",")],
-    enabled: !!factoryId && (warehouseView || outlets.isSuccess),
+    queryKey: ["sales-list", factoryId, warehouseView ? "warehouse" : "pos"],
+    enabled: !!factoryId,
     queryFn: async () => {
-      if (!warehouseView && outletIds.length === 0) return [] as SaleRow[];
+      // POS: the shop's sales come from retail_pos_sales (20261203110000), so
+      // the Retail Shop staff see them even without read access to every sale.
+      if (!warehouseView) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC not in generated types yet
+        const { data, error } = await (supabase.rpc as any)("retail_pos_sales", {
+          p_factory: factoryId,
+          p_limit: 200,
+        });
+        if (error) throw error;
+        return (data ?? []) as SaleRow[];
+      }
       let query = supabase
         .from("sales")
         .select(
@@ -328,7 +337,7 @@ function SalesPage() {
         // Super admins can also read soft-deleted sales (Admin → Deleted
         // Sales); they don't belong in the live list.
         .is("deleted_at", null);
-      query = warehouseView ? query.is("sales_rep_id", null) : query.in("sales_rep_id", outletIds);
+      query = query.is("sales_rep_id", null);
       const { data, error } = await query.order("created_at", { ascending: false }).limit(200);
       if (error) throw error;
       return (data ?? []) as unknown as SaleRow[];
@@ -1036,7 +1045,13 @@ function SalesPage() {
               {filteredSales.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
-                    {q.trim() ? "No sales match your search." : "No sales yet."}
+                    {sales.isError
+                      ? `Could not load sales: ${(sales.error as Error)?.message ?? "unknown error"}`
+                      : sales.isLoading
+                        ? "Loading…"
+                        : q.trim()
+                          ? "No sales match your search."
+                          : "No sales yet."}
                   </TableCell>
                 </TableRow>
               )}

@@ -60,6 +60,8 @@ type Line = {
   damaged: number;
   adjusted: number;
   closing: number;
+  // An opening balance was posted in the period (counts as "moved").
+  opened?: boolean;
 };
 
 // Rows without a before/after figure (older entries) take their direction
@@ -211,6 +213,13 @@ export function StorePeriodReport({ factoryId }: { factoryId: string }) {
         continue;
       }
       if (d < start) continue;
+      // An opening balance is the material's Opening stock, not a receipt
+      // (user, 2026-12-03): it is left out of Qty In, so the Opening worked
+      // out below includes it. Receipts and returns stay Qty In.
+      if (mv.movement_type === "opening_balance") {
+        l.opened = true;
+        continue;
+      }
       if (ADJUST_TYPES.has(mv.movement_type)) l.adjusted += delta;
       else if (DAMAGE_TYPES.has(mv.movement_type)) l.damaged += -delta;
       else if (delta >= 0) l.qty_in += delta;
@@ -228,8 +237,8 @@ export function StorePeriodReport({ factoryId }: { factoryId: string }) {
       (l) =>
         (!term || l.name.toLowerCase().includes(term)) &&
         (!onlyMoved
-          ? active.has(l.id) || l.qty_in || l.issued || l.damaged || l.adjusted
-          : l.qty_in || l.issued || l.damaged || l.adjusted),
+          ? active.has(l.id) || l.opened || l.qty_in || l.issued || l.damaged || l.adjusted
+          : l.opened || l.qty_in || l.issued || l.damaged || l.adjusted),
     );
   }, [lines, q, onlyMoved, materials.data]);
 
