@@ -1018,6 +1018,11 @@ export type Database = {
       }
       employees: {
         Row: {
+          account_name: string | null
+          additional_savings: number
+          hazard_allowance: number
+          paye_monthly: number
+          savings_deduction: number
           account_number: string | null
           bank_name: string | null
           basic_salary: number
@@ -1044,6 +1049,11 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          account_name?: string | null
+          additional_savings?: number
+          hazard_allowance?: number
+          paye_monthly?: number
+          savings_deduction?: number
           account_number?: string | null
           bank_name?: string | null
           basic_salary?: number
@@ -1070,6 +1080,11 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          account_name?: string | null
+          additional_savings?: number
+          hazard_allowance?: number
+          paye_monthly?: number
+          savings_deduction?: number
           account_number?: string | null
           bank_name?: string | null
           basic_salary?: number
@@ -1561,6 +1576,9 @@ export type Database = {
       }
       payroll: {
         Row: {
+          additional_savings: number
+          hazard_allowance: number
+          savings: number
           account_number: string | null
           advance: number
           bank_name: string | null
@@ -1593,6 +1611,9 @@ export type Database = {
           transport_allowance: number
         }
         Insert: {
+          additional_savings?: number
+          hazard_allowance?: number
+          savings?: number
           account_number?: string | null
           advance?: number
           bank_name?: string | null
@@ -1625,6 +1646,9 @@ export type Database = {
           transport_allowance?: number
         }
         Update: {
+          additional_savings?: number
+          hazard_allowance?: number
+          savings?: number
           account_number?: string | null
           advance?: number
           bank_name?: string | null

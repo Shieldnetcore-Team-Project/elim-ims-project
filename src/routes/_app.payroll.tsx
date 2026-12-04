@@ -65,6 +65,11 @@ type Employee = {
   meal_allowance: number | null;
   medical_allowance: number | null;
   other_allowances: number | null;
+  // Salary-sheet fields (20261204110000); 0 / missing for most staff.
+  hazard_allowance?: number | null;
+  additional_savings?: number | null;
+  paye_monthly?: number | null;
+  savings_deduction?: number | null;
   bank_name: string | null;
   account_number: string | null;
 };
@@ -79,6 +84,9 @@ type PayrollRow = {
   meal_allowance: number;
   medical_allowance: number;
   other_allowances: number;
+  hazard_allowance?: number | null;
+  additional_savings?: number | null;
+  savings?: number | null;
   overtime: number;
   gross_salary: number;
   paye: number;
@@ -212,14 +220,19 @@ function PayrollPage() {
         transport_allowance: Number(r.transport_allowance),
         meal_allowance: Number(r.meal_allowance),
         medical_allowance: Number(r.medical_allowance),
-        other_allowances: Number(r.other_allowances),
+        // Hazard / Add. Savings shown with other allowances, savings with
+        // other deductions, so the slip still adds up.
+        other_allowances:
+          Number(r.other_allowances) +
+          Number(r.hazard_allowance ?? 0) +
+          Number(r.additional_savings ?? 0),
         overtime: Number(r.overtime),
         gross_salary: Number(r.gross_salary),
         paye: Number(r.paye),
         pension: Number(r.pension),
         loans: Number(r.loans),
         advance: Number(r.advance),
-        other_deductions: Number(r.other_deductions),
+        other_deductions: Number(r.other_deductions) + Number(r.savings ?? 0),
         net_salary: Number(r.net_salary),
         currency: settings.data?.currency ?? "NGN",
       },
@@ -490,6 +503,7 @@ function PayrollPage() {
 function DeductionBreakdown({ row }: { row: PayrollRow }) {
   const lines = [
     { label: "PAYE", value: Number(row.paye) },
+    { label: "Savings", value: Number(row.savings ?? 0) },
     { label: "Pension", value: Number(row.pension) },
     { label: "Loan repayments", value: Number(row.loans) },
     { label: "Advance", value: Number(row.advance) },
@@ -723,6 +737,7 @@ function PayrollForm({
   const [selected, setSelected] = useState<Employee | null>(null);
   const [overtime, setOvertime] = useState(0);
   const [paye, setPaye] = useState(0);
+  const [savings, setSavings] = useState(0);
   const [pension, setPension] = useState(0);
   const [advance, setAdvance] = useState(0);
   const [otherDed, setOtherDed] = useState(0);
@@ -784,20 +799,27 @@ function PayrollForm({
   const transport = Number(selected?.transport_allowance ?? 0);
   const meal = Number(selected?.meal_allowance ?? 0);
   const medical = Number(selected?.medical_allowance ?? 0);
-  const otherAllow = Number(selected?.other_allowances ?? 0);
+  const otherAllow =
+    Number(selected?.other_allowances ?? 0) +
+    Number(selected?.hazard_allowance ?? 0) +
+    Number(selected?.additional_savings ?? 0);
 
   const gross = useMemo(
     () => basic + housing + transport + meal + medical + otherAllow + overtime,
     [basic, housing, transport, meal, medical, otherAllow, overtime],
   );
   const net = useMemo(
-    () => Math.max(gross - paye - pension - loanTotal - advance - otherDed - adjTotal, 0),
-    [gross, paye, pension, loanTotal, advance, otherDed, adjTotal],
+    () => Math.max(gross - paye - savings - pension - loanTotal - advance - otherDed - adjTotal, 0),
+    [gross, paye, savings, pension, loanTotal, advance, otherDed, adjTotal],
   );
 
   const selectEmployee = (id: string) => {
     setEmployeeId(id);
-    setSelected(employees.find((e) => e.id === id) ?? null);
+    const e = employees.find((x) => x.id === id) ?? null;
+    setSelected(e);
+    // PAYE and savings start at the employee's monthly figures.
+    setPaye(Number(e?.paye_monthly ?? 0));
+    setSavings(Number(e?.savings_deduction ?? 0));
   };
 
   const save = useMutation({
@@ -811,6 +833,7 @@ function PayrollForm({
           period_year: year,
           overtime,
           paye,
+          savings,
           pension,
           advance,
           other_deductions: otherDed,
@@ -920,6 +943,10 @@ function PayrollForm({
           <div>
             <Label>PAYE</Label>
             <MoneyInput value={paye} onChange={setPaye} />
+          </div>
+          <div>
+            <Label>Savings</Label>
+            <MoneyInput value={savings} onChange={setSavings} />
           </div>
           <div>
             <Label>Pension</Label>

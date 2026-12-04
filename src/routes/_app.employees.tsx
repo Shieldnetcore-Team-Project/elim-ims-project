@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId } from "@/lib/use-factory";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import { usePermissions } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,14 @@ type Employee = {
   // Not yet a column in the employees table — optional so gross pay picks it
   // up automatically once it is added.
   utilities_allowance?: number | null;
+  // From the Lugbe salary sheet (20261204110000): Hazard and Add. Savings are
+  // part of gross; PAYE and the monthly savings come off it.
+  hazard_allowance?: number | null;
+  additional_savings?: number | null;
+  paye_monthly?: number | null;
+  savings_deduction?: number | null;
+  // Name on the bank account when it isn't the staff member's own.
+  account_name?: string | null;
   employment_date: string | null;
   status: string | null;
   bank_name: string | null;
@@ -116,6 +125,8 @@ type SalaryParts = Pick<
   | "medical_allowance"
   | "utilities_allowance"
   | "other_allowances"
+  | "hazard_allowance"
+  | "additional_savings"
 >;
 
 /** Gross pay = basic + every allowance (meal = "Productivity", medical = "Inconvenience"). */
@@ -127,8 +138,15 @@ function grossSalary(e: SalaryParts) {
     Number(e.meal_allowance ?? 0) +
     Number(e.medical_allowance ?? 0) +
     Number(e.utilities_allowance ?? 0) +
-    Number(e.other_allowances ?? 0)
+    Number(e.other_allowances ?? 0) +
+    Number(e.hazard_allowance ?? 0) +
+    Number(e.additional_savings ?? 0)
   );
+}
+
+/** Net pay each month before loans / fines: gross - PAYE - savings. */
+function netSalary(e: SalaryParts & Pick<Employee, "paye_monthly" | "savings_deduction">) {
+  return grossSalary(e) - Number(e.paye_monthly ?? 0) - Number(e.savings_deduction ?? 0);
 }
 
 function TotalCard({ caption, value }: { caption: string; value: number | undefined }) {
@@ -348,6 +366,9 @@ function EmployeesPage() {
               { key: "department", label: "Department" },
               { key: "position", label: "Position" },
               { key: "gross", label: "Gross Salary" },
+              { key: "net", label: "Net Pay" },
+              { key: "bank", label: "Bank" },
+              { key: "account", label: "Account No." },
               { key: "status", label: "Status" },
             ]}
             rows={(list.data ?? []).map((e) => ({
@@ -356,6 +377,9 @@ function EmployeesPage() {
               department: e.department ?? "",
               position: e.position ?? "",
               gross: money(grossSalary(e)),
+              net: money(netSalary(e)),
+              bank: e.bank_name ?? "",
+              account: e.account_number ?? "",
               status: e.status ?? "active",
             }))}
             subtitle={q.trim() ? [`Search: ${q.trim()}`] : []}
@@ -379,6 +403,8 @@ function EmployeesPage() {
                 <TableHead>Department</TableHead>
                 <TableHead>Position</TableHead>
                 <TableHead className="text-right">Gross Salary</TableHead>
+                <TableHead className="text-right">Net Pay</TableHead>
+                <TableHead>Bank / Account</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead></TableHead>
               </TableRow>
@@ -396,6 +422,14 @@ function EmployeesPage() {
                   <TableCell>{e.department ?? "—"}</TableCell>
                   <TableCell>{e.position ?? "—"}</TableCell>
                   <TableCell className="text-right">{money(grossSalary(e))}</TableCell>
+                  <TableCell className="text-right font-medium">{money(netSalary(e))}</TableCell>
+                  <TableCell className="text-xs">
+                    <div>{e.bank_name ?? "—"}</div>
+                    <div className="font-mono text-muted-foreground">{e.account_number ?? ""}</div>
+                    {e.account_name && (
+                      <div className="text-muted-foreground">({e.account_name})</div>
+                    )}
+                  </TableCell>
                   <TableCell>
                     <Badge
                       variant={e.status === "active" ? "secondary" : "outline"}
@@ -447,7 +481,7 @@ function EmployeesPage() {
               ))}
               {(list.data ?? []).length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                  <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
                     No employees yet.
                   </TableCell>
                 </TableRow>
@@ -505,6 +539,12 @@ function EmployeeForm({
   const [meal, setMeal] = useState(editing ? Number(editing.meal_allowance ?? 0) : 0);
   const [medical, setMedical] = useState(editing ? Number(editing.medical_allowance ?? 0) : 0);
   const [otherAllow, setOtherAllow] = useState(editing ? Number(editing.other_allowances ?? 0) : 0);
+  const [hazard, setHazard] = useState(Number(editing?.hazard_allowance ?? 0));
+  const [addSavings, setAddSavings] = useState(Number(editing?.additional_savings ?? 0));
+  const [paye, setPaye] = useState(Number(editing?.paye_monthly ?? 0));
+  const [savingsDed, setSavingsDed] = useState(Number(editing?.savings_deduction ?? 0));
+  const [accountName, setAccountName] = useState(editing?.account_name ?? "");
+  const isLugbe = useActiveFactoryCode() === "lugbe";
   const [employmentDate, setEmploymentDate] = useState(editing?.employment_date ?? "");
   const [status, setStatus] = useState(editing?.status ?? "active");
   const [bankName, setBankName] = useState(editing?.bank_name ?? "");
@@ -539,6 +579,11 @@ function EmployeeForm({
         meal_allowance: meal,
         medical_allowance: medical,
         other_allowances: otherAllow,
+        hazard_allowance: hazard,
+        additional_savings: addSavings,
+        paye_monthly: paye,
+        savings_deduction: savingsDed,
+        account_name: accountName.trim() || null,
         employment_date: employmentDate || null,
         status,
         bank_name: bankName || null,
@@ -646,16 +691,26 @@ function EmployeeForm({
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <Label>Productivity</Label>
-            <MoneyInput value={meal} onChange={setMeal} />
+            <Label>Hazard</Label>
+            <MoneyInput value={hazard} onChange={setHazard} />
           </div>
           <div>
-            <Label>Inconvenience</Label>
+            <Label>{isLugbe ? "Medical" : "Inconvenience"}</Label>
             <MoneyInput value={medical} onChange={setMedical} />
           </div>
           <div>
+            <Label>Productivity</Label>
+            <MoneyInput value={meal} onChange={setMeal} />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
             <Label>Other</Label>
             <MoneyInput value={otherAllow} onChange={setOtherAllow} />
+          </div>
+          <div>
+            <Label>Add. savings</Label>
+            <MoneyInput value={addSavings} onChange={setAddSavings} />
           </div>
         </div>
         <div>
@@ -670,10 +725,45 @@ function EmployeeForm({
                 medical_allowance: medical,
                 utilities_allowance: editing?.utilities_allowance ?? 0,
                 other_allowances: otherAllow,
+                hazard_allowance: hazard,
+                additional_savings: addSavings,
               }),
             )}
           </div>
         </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <Label>PAYE (monthly)</Label>
+            <MoneyInput value={paye} onChange={setPaye} />
+          </div>
+          <div>
+            <Label>Annual savings (monthly)</Label>
+            <MoneyInput value={savingsDed} onChange={setSavingsDed} />
+          </div>
+          <div>
+            <Label>Net pay</Label>
+            <div className="flex h-9 items-center rounded-md border bg-muted px-3 text-sm font-semibold tabular-nums">
+              {money(
+                netSalary({
+                  basic_salary: basicSalary,
+                  housing_allowance: housing,
+                  transport_allowance: transport,
+                  meal_allowance: meal,
+                  medical_allowance: medical,
+                  utilities_allowance: editing?.utilities_allowance ?? 0,
+                  other_allowances: otherAllow,
+                  hazard_allowance: hazard,
+                  additional_savings: addSavings,
+                  paye_monthly: paye,
+                  savings_deduction: savingsDed,
+                }),
+              )}
+            </div>
+          </div>
+        </div>
+        <p className="-mt-1 text-xs text-muted-foreground">
+          Net pay before loans, advances and fines, which payroll takes off each month.
+        </p>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label>Employment date</Label>
@@ -707,6 +797,10 @@ function EmployeeForm({
             <Label>Account number</Label>
             <Input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} />
           </div>
+        </div>
+        <div>
+          <Label>Account name (if not the staff member's own)</Label>
+          <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} />
         </div>
         <div>
           <Label>Emergency contact</Label>
