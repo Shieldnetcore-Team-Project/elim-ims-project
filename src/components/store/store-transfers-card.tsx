@@ -68,7 +68,7 @@ export function StoreTransfersCard({ factoryId, canAct }: { factoryId: string; c
         "store_transfers" as never,
         { p_factory: factoryId } as never,
       );
-      if (error) return [] as Row[]; // before the database update
+      if (error) throw error; // e.g. before the database update
       return (data ?? []) as unknown as Row[];
     },
   });
@@ -112,7 +112,6 @@ export function StoreTransfersCard({ factoryId, canAct }: { factoryId: string; c
   });
 
   const list = rows.data ?? [];
-  if (list.length === 0) return null;
   const waiting = list.filter((r) => r.direction === "in" && r.status === "pending").length;
 
   return (
@@ -128,90 +127,104 @@ export function StoreTransfersCard({ factoryId, canAct }: { factoryId: string; c
         </p>
       </CardHeader>
       <CardContent className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Issued</TableHead>
-              <TableHead></TableHead>
-              <TableHead>Material</TableHead>
-              <TableHead className="text-right">Quantity</TableHead>
-              <TableHead>Issued by / to</TableHead>
-              <TableHead>Reference / note</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {list.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="whitespace-nowrap text-xs">{when(r.issued_at)}</TableCell>
-                <TableCell className="whitespace-nowrap text-xs">
-                  {r.direction === "in"
-                    ? `From ${r.other_factory} Store`
-                    : `To ${r.other_factory} Store`}
-                </TableCell>
-                <TableCell className="font-medium">{r.material}</TableCell>
-                <TableCell className="text-right whitespace-nowrap">
-                  {num(r.quantity)} {r.unit}
-                </TableCell>
-                <TableCell className="text-xs">
-                  {r.issued_by ?? "—"}
-                  {r.issued_to && <div className="text-muted-foreground">to {r.issued_to}</div>}
-                </TableCell>
-                <TableCell className="text-xs">
-                  {[r.reference, r.note].filter(Boolean).join(" — ") || "—"}
-                </TableCell>
-                <TableCell className="text-xs">
-                  {r.status === "pending" ? (
-                    r.direction === "in" && canAct ? (
-                      <div className="flex gap-1">
-                        <Button
-                          size="sm"
-                          className="h-7 gap-1"
-                          disabled={accept.isPending}
-                          onClick={() => accept.mutate(r)}
-                        >
-                          {accept.isPending && accept.variables?.id === r.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Check className="h-3.5 w-3.5" />
-                          )}
-                          Accept
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 gap-1"
-                          onClick={() => setRejecting(r)}
-                        >
-                          <Undo2 className="h-3.5 w-3.5" /> Send back
-                        </Button>
-                      </div>
-                    ) : (
-                      <Badge variant="outline">
-                        {r.direction === "in"
-                          ? "Waiting for the Store"
-                          : `Waiting for ${r.other_factory}`}
-                      </Badge>
-                    )
-                  ) : (
-                    <div>
-                      <Badge variant={r.status === "accepted" ? "default" : "destructive"}>
-                        {r.status === "accepted" ? "Accepted" : "Sent back"}
-                      </Badge>
-                      <div className="mt-0.5 text-muted-foreground">
-                        {r.responded_by}
-                        {r.responded_at ? ` · ${when(r.responded_at)}` : ""}
-                      </div>
-                      {r.response_note && (
-                        <div className="text-muted-foreground">{r.response_note}</div>
-                      )}
-                    </div>
-                  )}
-                </TableCell>
+        {rows.error ? (
+          <p className="text-sm text-destructive">
+            Can&apos;t load issues between the Stores yet — the database update
+            (20261204250000_store_to_store_accept.sql) has not been run: {rows.error.message}
+          </p>
+        ) : rows.isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : list.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nothing issued between the Kubwa and Lugbe Stores in the last 60 days. When the other
+            factory&apos;s Store issues to this Store, it waits here to be accepted.
+          </p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Issued</TableHead>
+                <TableHead></TableHead>
+                <TableHead>Material</TableHead>
+                <TableHead className="text-right">Quantity</TableHead>
+                <TableHead>Issued by / to</TableHead>
+                <TableHead>Reference / note</TableHead>
+                <TableHead>Status</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {list.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="whitespace-nowrap text-xs">{when(r.issued_at)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs">
+                    {r.direction === "in"
+                      ? `From ${r.other_factory} Store`
+                      : `To ${r.other_factory} Store`}
+                  </TableCell>
+                  <TableCell className="font-medium">{r.material}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    {num(r.quantity)} {r.unit}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {r.issued_by ?? "—"}
+                    {r.issued_to && <div className="text-muted-foreground">to {r.issued_to}</div>}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {[r.reference, r.note].filter(Boolean).join(" — ") || "—"}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {r.status === "pending" ? (
+                      r.direction === "in" && canAct ? (
+                        <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            className="h-7 gap-1"
+                            disabled={accept.isPending}
+                            onClick={() => accept.mutate(r)}
+                          >
+                            {accept.isPending && accept.variables?.id === r.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" />
+                            )}
+                            Accept
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1"
+                            onClick={() => setRejecting(r)}
+                          >
+                            <Undo2 className="h-3.5 w-3.5" /> Send back
+                          </Button>
+                        </div>
+                      ) : (
+                        <Badge variant="outline">
+                          {r.direction === "in"
+                            ? "Waiting for the Store"
+                            : `Waiting for ${r.other_factory}`}
+                        </Badge>
+                      )
+                    ) : (
+                      <div>
+                        <Badge variant={r.status === "accepted" ? "default" : "destructive"}>
+                          {r.status === "accepted" ? "Accepted" : "Sent back"}
+                        </Badge>
+                        <div className="mt-0.5 text-muted-foreground">
+                          {r.responded_by}
+                          {r.responded_at ? ` · ${when(r.responded_at)}` : ""}
+                        </div>
+                        {r.response_note && (
+                          <div className="text-muted-foreground">{r.response_note}</div>
+                        )}
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </CardContent>
       <Dialog open={!!rejecting} onOpenChange={(o) => !o && setRejecting(null)}>
         <DialogContent className="max-w-md">
