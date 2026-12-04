@@ -26,6 +26,7 @@ import { DatePicker } from "@/components/shared/date-picker";
 import { rpc } from "@/components/preform/api";
 import { useRealtimeInvalidate } from "@/lib/realtime";
 import { useFactorySettings } from "@/lib/use-factory";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import { useCurrentUserName } from "@/lib/use-current-user";
 import { localDay } from "@/lib/production-shift";
 import { formatDay } from "@/lib/jug-accountability";
@@ -130,6 +131,8 @@ export function QcJugHolders({ factoryId }: { factoryId: string }) {
   const [show, setShow] = useState<Show>("holding");
   const [view, setView] = useState<View>("person");
   const [q, setQ] = useState("");
+  // Lugbe lists only the marketers owing as Empty Jug sold (user, 2026-12-04).
+  const owingOnly = useActiveFactoryCode() === "lugbe";
   const span = (Date.parse(to) - Date.parse(from)) / 86_400_000;
   const ok = !!from && !!to && from <= to && span <= 92;
   // Full on the van, waiting for QC and owing are only known for today.
@@ -204,15 +207,17 @@ export function QcJugHolders({ factoryId }: { factoryId: string }) {
     holder_code: string | null;
     via_name: string | null;
   }) =>
-    (who === "all" || r.holder_kind === who) &&
+    (owingOnly ? r.holder_kind === "rep" : who === "all" || r.holder_kind === who) &&
     (!term ||
       nameOf(r).toLowerCase().includes(term) ||
       (r.via_name ?? "").toLowerCase().includes(term));
   const keep = (p: Person) =>
-    show === "all" ||
-    (show === "holding" && p.with_them !== 0) ||
-    (show === "owing" && (p.now?.owing_as_sold ?? 0) > 0) ||
-    (show === "sold" && p.jugs_sold > 0);
+    owingOnly
+      ? (p.now?.owing_as_sold ?? 0) > 0
+      : show === "all" ||
+        (show === "holding" && p.with_them !== 0) ||
+        (show === "owing" && (p.now?.owing_as_sold ?? 0) > 0) ||
+        (show === "sold" && p.jugs_sold > 0);
   const personRows = people
     .filter((p) => match(p) && keep(p))
     .sort(
@@ -344,34 +349,42 @@ export function QcJugHolders({ factoryId }: { factoryId: string }) {
             </Label>
             <DatePicker id="jh-to" value={to} min={from} max={today} onChange={setTo} />
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Who</Label>
-            <Select value={who} onValueChange={(v) => setWho(v as Who)}>
-              <SelectTrigger className="w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Everyone</SelectItem>
-                <SelectItem value="rep">Marketers</SelectItem>
-                <SelectItem value="customer">Distributors / Office Delivery</SelectItem>
-                <SelectItem value="rep_customer">Marketers' customers</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Show</Label>
-            <Select value={show} onValueChange={(v) => setShow(v as Show)}>
-              <SelectTrigger className="w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="holding">Still holding jugs</SelectItem>
-                {isNow && <SelectItem value="owing">Owing as Empty Jug sold</SelectItem>}
-                <SelectItem value="sold">Bought jugs (sold to them)</SelectItem>
-                <SelectItem value="all">Everyone with activity</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {owingOnly ? (
+            <p className="self-center text-sm text-muted-foreground">
+              Marketers owing as Empty Jug sold
+            </p>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <Label className="text-xs">Who</Label>
+                <Select value={who} onValueChange={(v) => setWho(v as Who)}>
+                  <SelectTrigger className="w-56">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Everyone</SelectItem>
+                    <SelectItem value="rep">Marketers</SelectItem>
+                    <SelectItem value="customer">Distributors / Office Delivery</SelectItem>
+                    <SelectItem value="rep_customer">Marketers' customers</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Show</Label>
+                <Select value={show} onValueChange={(v) => setShow(v as Show)}>
+                  <SelectTrigger className="w-56">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="holding">Still holding jugs</SelectItem>
+                    {isNow && <SelectItem value="owing">Owing as Empty Jug sold</SelectItem>}
+                    <SelectItem value="sold">Bought jugs (sold to them)</SelectItem>
+                    <SelectItem value="all">Everyone with activity</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
