@@ -63,6 +63,7 @@ import {
   X,
   Search,
   Eye,
+  Trash2,
 } from "lucide-react";
 import { ReportActions } from "@/components/shared/report-actions";
 import { generateStockCardPdf } from "@/lib/pdf";
@@ -500,6 +501,25 @@ function RawMaterialsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // Delete a material no longer used: only at 0 in stock; the database
+  // refuses it while QC holds some, an issue waits, or other records point at
+  // it (delete_raw_material, 20261204290000).
+  const deleteMaterial = useMutation({
+    mutationFn: async (m: { id: string; name: string }) => {
+      const { error } = await supabase.rpc(
+        "delete_raw_material" as never,
+        { p_id: m.id } as never,
+      );
+      if (error) throw error;
+      return m;
+    },
+    onSuccess: (m) => {
+      toast.success(`${m.name} deleted`);
+      invalidateAll();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const rejectMaterial = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.rpc("reject_new_material", {
@@ -912,6 +932,24 @@ function RawMaterialsPage() {
                             >
                               <Pencil className="h-4 w-4" />
                             </Button>
+                            {write && Number(m.current_stock) === 0 && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Delete — no longer used (0 in stock)"
+                                disabled={deleteMaterial.isPending}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `Delete ${m.name}? It has 0 in stock and is removed from this Store with its stock history.`,
+                                    )
+                                  )
+                                    deleteMaterial.mutate({ id: m.id, name: m.name });
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            )}
                           </>
                         )}
                       </div>
