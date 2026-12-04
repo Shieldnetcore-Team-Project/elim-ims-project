@@ -1,3 +1,4 @@
+import "@/lib/pdf-font";
 import jsPDF from "jspdf";
 import { drawCentredCompany, resolveLogo, type PdfAction } from "./pdf";
 

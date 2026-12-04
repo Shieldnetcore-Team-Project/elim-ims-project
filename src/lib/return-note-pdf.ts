@@ -1,3 +1,4 @@
+import "@/lib/pdf-font";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { drawLogoHeader, type PdfAction } from "./pdf";

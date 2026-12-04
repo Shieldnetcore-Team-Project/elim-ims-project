@@ -125,7 +125,7 @@ html, body { margin: 0; padding: 0; background: #fff; }
    72mm) instead of a fixed width: a fixed 80mm inside the browser's default
    margins was shrunk to fit -- small text on a long, mostly empty page. */
 body {
-  font-family: "Lucida Console", Consolas, "Courier New", Courier, monospace;
+  font-family: "Times New Roman", Times, serif;
   font-weight: 700; color: #000;
   -webkit-text-stroke: 0.2px #000; text-rendering: geometricPrecision;
   font-size: 9pt; line-height: 1.25;
@@ -197,7 +197,7 @@ td, th { padding: 0.4mm 0; vertical-align: top; word-break: break-word; }
    (0.35mm) smaller -- body 3.65mm, Transaction Details 3.25mm, headings
    2.75mm, title 3.65mm at double height. */
 .slip {
-  font-family: Consolas, "Lucida Console", "Courier New", Courier, monospace;
+  font-family: "Times New Roman", Times, serif;
   font-weight: 400; -webkit-text-stroke: 0; font-size: 3.65mm; line-height: 4.4mm;
 }
 .slip .small, .slip .split, .slip .parties, .slip .totals .strong td,

@@ -38,7 +38,7 @@ import { Badge } from "@/components/ui/badge";
 import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { Plus, Printer, FileDown, Wallet, Check, X, Send, Ban, Undo2 } from "lucide-react";
-import { generatePayslipPdf } from "@/lib/pdf";
+import { generatePayslipPdf, generateReportPdf } from "@/lib/pdf";
 import { todayLagos } from "@/lib/dates";
 
 export const Route = createFileRoute("/_app/payroll")({
@@ -106,6 +106,7 @@ type PayrollRow = {
     employee_code: string | null;
     department: string | null;
     position: string | null;
+    account_name?: string | null;
   } | null;
 };
 
@@ -173,7 +174,7 @@ function PayrollPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("payroll")
-        .select("*, employees(full_name,employee_code,department,position)")
+        .select("*, employees(full_name,employee_code,department,position,account_name)")
         .eq("factory_id", factoryId!)
         .eq("period_month", month)
         .eq("period_year", year)
@@ -194,6 +195,52 @@ function PayrollPage() {
     .filter((r) => !["rejected", "cancelled", "reversed"].includes(r.status ?? ""))
     .reduce((s, r) => s + Number(r.net_salary), 0);
   const invalidateAll = () => qc.invalidateQueries({ queryKey: ["payroll-list"] });
+
+  // Salary to bank (user, 2026-12-04): just account name, account number,
+  // net pay and bank, with a total -- on the factory's letterhead (logo and
+  // that factory's address from Settings). Every live run of the month.
+  const printBankSchedule = (action: "print" | "download") => {
+    const runs = (list.data ?? [])
+      .filter((r) => !["rejected", "cancelled", "reversed"].includes(r.status ?? ""))
+      .sort(
+        (a, b) =>
+          (a.employees?.department ?? "").localeCompare(b.employees?.department ?? "") ||
+          (a.employees?.full_name ?? "").localeCompare(b.employees?.full_name ?? ""),
+      );
+    if (runs.length === 0) {
+      toast.error("No payroll generated for this month yet");
+      return;
+    }
+    const amt = (n: number) =>
+      n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const total = runs.reduce((t, r) => t + Number(r.net_salary), 0);
+    const period = `${MONTHS[month - 1]} ${year}`;
+    void generateReportPdf(
+      `Staff Salary To Bank For ${period}`,
+      [
+        { key: "name", label: "Account Name" },
+        { key: "acct", label: "Acct. Number" },
+        { key: "net", label: "Net Pay" },
+        { key: "bank", label: "Bank" },
+      ],
+      [
+        ...runs.map((r) => ({
+          name: [
+            (r.employees?.full_name ?? "—").toUpperCase(),
+            r.employees?.account_name ? `(${r.employees.account_name})` : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          acct: r.account_number ?? "",
+          net: amt(Number(r.net_salary)),
+          bank: (r.bank_name ?? "").toUpperCase(),
+        })),
+        { name: "TOTAL", acct: "", net: amt(total), bank: "" },
+      ],
+      action,
+      settings.data,
+    );
+  };
 
   const printPayslip = (r: PayrollRow, action: "print" | "download") => {
     generatePayslipPdf(
@@ -249,27 +296,45 @@ function PayrollPage() {
             Monthly payroll runs, submitted for approval before payout.
           </p>
         </div>
-        {write && (
-          <Dialog open={formOpen} onOpenChange={setFormOpen}>
-            <DialogTrigger asChild>
-              <Button className="gap-2">
-                <Plus className="h-4 w-4" /> Submit Payroll
-              </Button>
-            </DialogTrigger>
-            {formOpen && factoryId && (
-              <PayrollForm
-                factoryId={factoryId}
-                employees={employees.data ?? []}
-                month={month}
-                year={year}
-                onDone={() => {
-                  setFormOpen(false);
-                  invalidateAll();
-                }}
-              />
-            )}
-          </Dialog>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            className="gap-2"
+            title="Account name, account number, net pay and bank for this month"
+            onClick={() => printBankSchedule("print")}
+          >
+            <Printer className="h-4 w-4" /> Bank schedule
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Download the bank schedule"
+            onClick={() => printBankSchedule("download")}
+          >
+            <FileDown className="h-4 w-4" />
+          </Button>
+          {write && (
+            <Dialog open={formOpen} onOpenChange={setFormOpen}>
+              <DialogTrigger asChild>
+                <Button className="gap-2">
+                  <Plus className="h-4 w-4" /> Submit Payroll
+                </Button>
+              </DialogTrigger>
+              {formOpen && factoryId && (
+                <PayrollForm
+                  factoryId={factoryId}
+                  employees={employees.data ?? []}
+                  month={month}
+                  year={year}
+                  onDone={() => {
+                    setFormOpen(false);
+                    invalidateAll();
+                  }}
+                />
+              )}
+            </Dialog>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

@@ -1,3 +1,4 @@
+import "@/lib/pdf-font";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { money } from "./format";
@@ -358,6 +359,27 @@ export function letterheadTable(fontSize = 10) {
   };
 }
 export const LETTERHEAD_SHADE = LETTERHEAD_FOOT;
+
+// Columns sized to what is in them (user, 2026-12-04: "make the columns fit
+// the content"): amounts, numbers, codes, dates and account numbers -- short
+// values with no spaces -- keep their own width on one line (money right
+// aligned); wordy columns (names, departments) share the rest and wrap.
+// `rows` are the body cells as printed; pass the column offset when an S/N
+// column comes first.
+export function fitColumnStyles(rows: unknown[][], columnCount: number, offset = 0) {
+  const styles: Record<number, { cellWidth?: "wrap"; halign?: "right" }> = {};
+  const money = /^-?(N|NGN|₦)?\s?-?[\d,]+(\.\d+)?$/;
+  for (let j = offset; j < columnCount; j++) {
+    const vals = rows.map((r) => String(r[j] ?? "").trim()).filter(Boolean);
+    if (vals.length === 0) continue;
+    if (!vals.every((v) => v.length <= 24)) continue;
+    const isMoney = vals.every((v) => money.test(v.replace(/\s/g, "")));
+    const singleWord = vals.every((v) => !/\s/.test(v.replace(/^(N|NGN|₦)\s/, "")));
+    if (isMoney) styles[j] = { cellWidth: "wrap", halign: "right" };
+    else if (singleWord) styles[j] = { cellWidth: "wrap" };
+  }
+  return styles;
+}
 
 // "Printed by: ... · <time>" in small type under the last table.
 export function letterheadPrintedBy(doc: jsPDF, printedBy: string | null | undefined) {
@@ -1807,7 +1829,10 @@ export async function generateReportPdf(
         ]
       : undefined,
     showFoot: "lastPage",
-    columnStyles: numbered ? { 0: { cellWidth: 34 } } : {},
+    columnStyles: {
+      ...fitColumnStyles(bodyRows, head.length, numbered ? 1 : 0),
+      ...(numbered ? { 0: { cellWidth: 34 } } : {}),
+    },
     didParseCell: (d) => {
       if (d.section === "body" && shaded.has(d.row.index))
         d.cell.styles.fillColor = LETTERHEAD_SHADE;

@@ -1,3 +1,4 @@
+import "@/lib/pdf-font";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import {
@@ -6,6 +7,7 @@ import {
   finishPdf,
   letterheadPrintedBy,
   letterheadTable,
+  fitColumnStyles,
   sheetCompany,
   type PdfAction,
 } from "@/lib/pdf";
@@ -61,6 +63,7 @@ export async function qcLetterheadPdf(
       foot: r.foot ? [r.foot.map(fmt)] : undefined,
       showFoot: "lastPage",
       columnStyles: {
+        ...fitColumnStyles(r.rows, r.columns.length, numbered ? 1 : 0),
         ...Object.fromEntries(
           r.columns.flatMap((c, j) =>
             c.align === "right" ? [[j, { halign: "right" as const }]] : [],
