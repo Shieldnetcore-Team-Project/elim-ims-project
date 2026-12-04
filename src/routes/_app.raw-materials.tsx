@@ -2005,9 +2005,17 @@ const ISSUE_SITES: IssueDepartment[] = ["lugbe", "jos", "kubwa"];
 type AnyRecipient = {
   id: string;
   full_name: string;
-  department: "production" | "quality_control";
+  department: "production" | "quality_control" | "store";
   factory_code: string;
   factory_name: string;
+};
+// Another factory's QC, Production Manager or Store (Store: user, 2026-12-04,
+// 20261204240000 -- it stays in that Store's stock).
+type CrossDept = "quality_control" | "production" | "store";
+const CROSS_DEPT_LABEL: Record<CrossDept, string> = {
+  quality_control: "Quality Control",
+  production: "Production Manager",
+  store: "Store",
 };
 const OTHER_FACTORY_CODES = ["water", "lugbe"] as const;
 const FACTORY_SHORT: Record<string, string> = { water: "Kubwa", lugbe: "Lugbe", jos: "Jos" };
@@ -2046,7 +2054,7 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
   const cross = issueTo.startsWith("x:")
     ? (() => {
         const [, code, dept, user] = issueTo.split(":");
-        return { code, dept: dept as "quality_control" | "production", user: user || undefined };
+        return { code, dept: dept as CrossDept, user: user || undefined };
       })()
     : null;
   const [rawDept, rawPart] = issueTo.split(":") as [string, string | undefined];
@@ -2055,7 +2063,7 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
     : ((rawDept as IssueDepartment) ?? "");
   const toUser = cross ? cross.user : rawPart || undefined;
   const crossLabel = cross
-    ? `${FACTORY_SHORT[cross.code]} — ${ISSUE_DEPARTMENT_LABEL[cross.dept]}${
+    ? `${FACTORY_SHORT[cross.code]} — ${CROSS_DEPT_LABEL[cross.dept]}${
         cross.user
           ? ` — ${(everyone.data ?? []).find((r) => r.id === cross.user)?.full_name ?? ""}`
           : ""
@@ -2164,14 +2172,14 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
             </SelectTrigger>
             <SelectContent>
               {otherFactories.map((code) =>
-                (["quality_control", "production"] as const).map((d) => {
+                (["quality_control", "production", "store"] as const).map((d) => {
                   const people = (everyone.data ?? []).filter(
                     (r) => r.factory_code === code && r.department === d,
                   );
                   return (
                     <SelectGroup key={`${code}-${d}`}>
                       <SelectLabel>
-                        {FACTORY_SHORT[code]} Factory — {ISSUE_DEPARTMENT_LABEL[d]}
+                        {FACTORY_SHORT[code]} Factory — {CROSS_DEPT_LABEL[d]}
                       </SelectLabel>
                       {people.map((p) => (
                         <SelectItem key={p.id} value={`x:${code}:${d}:${p.id}`}>
@@ -2179,7 +2187,7 @@ function IssueDialog({ material, onDone }: { material: Material; onDone: () => v
                         </SelectItem>
                       ))}
                       <SelectItem value={`x:${code}:${d}:`}>
-                        {FACTORY_SHORT[code]} — {ISSUE_DEPARTMENT_LABEL[d]} (department)
+                        {FACTORY_SHORT[code]} — {CROSS_DEPT_LABEL[d]} (department)
                       </SelectItem>
                     </SelectGroup>
                   );
