@@ -1275,6 +1275,23 @@ function AccountantPage() {
                   </Button>
                 </div>
               </div>
+              {/* A failed load used to just leave rows out (2026-12-04: no
+                  invoices showed and nobody could tell why). */}
+              {!actRange &&
+                [
+                  ["Invoices", sales],
+                  ["Payments", payments],
+                  ["Postings", postings],
+                  ["Returns", returns],
+                  ["Remittances", remittances],
+                ]
+                  .filter(([, x]) => (x as { isError: boolean }).isError)
+                  .map(([label, x]) => (
+                    <p key={label as string} className="text-xs text-destructive">
+                      {label as string} couldn&apos;t load:{" "}
+                      {((x as { error: unknown }).error as Error)?.message ?? "unknown error"}
+                    </p>
+                  ))}
               {actRange && (
                 <p className="text-xs text-muted-foreground">
                   {datedActivity.isLoading
