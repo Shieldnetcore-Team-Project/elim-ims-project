@@ -49,12 +49,8 @@ const CATEGORY_UNIT_OVERRIDES: Record<string, string[]> = {
   bottle: ["kilogram", "piece"],
   sachet: ["kilogram", "piece"],
   dispenser: ["bottle", "kilogram", "piece"],
-  // Bottle caps are kept in cartons (user, 2026-12-04; DB trigger
-  // trg_raw_material_caps_in_cartons, 20261204300000).
-  cap: ["carton"],
-  caps: ["carton"],
-  "bottle cap": ["carton"],
-  "bottle caps": ["carton"],
+  // Bottle caps: Kubwa in pieces, Lugbe in cartons -- set by the database
+  // (trg_raw_material_caps_in_cartons, 20261204310000), whatever is picked.
 };
 
 export function getUnitOptionsForCategory(

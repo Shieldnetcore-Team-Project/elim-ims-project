@@ -25,6 +25,8 @@ INSERT INTO raw_materials(id, factory_id, name, unit, current_stock, current_val
   ('8c000000-0000-0000-0000-000000000001', (SELECT id FROM factories WHERE code = 'lugbe'), 'X8 Shrink Nylon', 'Roll', 100, 5000, 50),
   ('8c000000-0000-0000-0000-000000000002', (SELECT id FROM factories WHERE code = 'water'), 'X8 Shrink Nylon', 'Roll', 7, 350, 50),
   ('8c000000-0000-0000-0000-000000000003', (SELECT id FROM factories WHERE code = 'water'), 'X8 Caps', 'Carton', 50, 500, 10);
+-- Caps: Kubwa counts pieces, Lugbe cartons (20261204310000); 1 per carton keeps these numbers.
+UPDATE raw_materials SET pieces_per_bag = 1 WHERE id = '8c000000-0000-0000-0000-000000000003';
 
 CREATE OR REPLACE FUNCTION pg_temp.check(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF p_ok IS NOT TRUE THEN RAISE EXCEPTION 'ASSERTION FAILED: %', p_msg; END IF; END;

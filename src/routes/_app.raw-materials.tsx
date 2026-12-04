@@ -1445,10 +1445,21 @@ function MaterialForm({
   // only converts.
   const [perBag, setPerBag] = useState<number>(Number(editing?.pieces_per_bag ?? 0));
   const [perBagReason, setPerBagReason] = useState("");
-  const detectedPack = detectPack(brand?.category) ?? detectPack(name, unit);
+  // Caps: Kubwa counts them in pieces (pieces per carton set here -- used to
+  // convert issues to Lugbe, which counts caps in cartons); Lugbe's caps are
+  // in cartons already (user, 2026-12-04; 20261204310000).
+  const factoryCode = useActiveFactoryCode();
+  const isCap =
+    /\bcaps?\b/i.test(name) &&
+    !/granule|resin|master\s*batch|seal|sleeve|shrink|label|logo|film/i.test(name);
+  const capInCartons = isCap && factoryCode === "lugbe";
+  const detectedPack = isCap
+    ? "carton"
+    : (detectPack(brand?.category) ?? detectPack(name, unit));
   const pack = detectedPack ?? "bag";
   const showPerBag =
-    !!detectedPack || /preform/i.test(name) || !!editing?.pieces_per_bag || perBag > 0;
+    !capInCartons &&
+    (!!detectedPack || /preform/i.test(name) || !!editing?.pieces_per_bag || perBag > 0);
   // A new material with a pack size is stocked in pieces, whatever unit was picked.
   const pieceUnit = allUnitOptions.find((u) => /^piece/i.test(u)) ?? "pieces";
   const savedUnit = !editing && perBag > 0 ? pieceUnit : unit;
