@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Pencil } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,6 +12,14 @@ import {
 import type { DayReturn } from "@/lib/day-returns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useMyProductMatcher } from "@/lib/product-rules";
 import {
   Dialog,
   DialogContent,
@@ -34,8 +42,11 @@ import {
 // the same return takes the new figures at once, stock and jugs move by the
 // difference, and the audit log keeps the old figures and the reason -- no
 // second record (user, 2026-11-03; reason required since 2026-11-09). Every
-// line at 0 removes the return. A wrong product: set it to 0 here and record
-// the right product as a new return.
+// line at 0 removes the return. A wrong product (user, 2026-12-04: "correct
+// returns of products in cases where they make an error of returning wrong
+// products"): set it to 0 and add the right one from what the party holds --
+// "Add the right product" -- on the same return; correct_rep_return moves the
+// wrong one back to them and the right one into the Warehouse.
 
 export type CorrectableReturn = {
   id: string;
@@ -54,7 +65,7 @@ export function CorrectReturnDialog({
 }) {
   const qc = useQueryClient();
   // Two lines of one product are one figure here.
-  const lines = Object.values(
+  const entered = Object.values(
     ret.lines.reduce<Record<string, CorrectableReturn["lines"][number]>>((m, l) => {
       m[l.product_id] = m[l.product_id]
         ? { ...m[l.product_id], quantity: m[l.product_id].quantity + l.quantity }
@@ -63,7 +74,44 @@ export function CorrectReturnDialog({
     }, {}),
   );
   const [qty, setQty] = useState<Record<string, number>>(
-    Object.fromEntries(lines.map((l) => [l.product_id, l.quantity])),
+    Object.fromEntries(entered.map((l) => [l.product_id, l.quantity])),
+  );
+  // Products the party still holds, for the right product.
+  const mine = useMyProductMatcher();
+  const held = useQuery({
+    queryKey: ["correct-return-held", ret.id],
+    queryFn: async () => {
+      const { data: r, error: e1 } = await supabase
+        .from("rep_returns")
+        .select("sales_rep_id")
+        .eq("id", ret.id)
+        .maybeSingle();
+      if (e1) throw e1;
+      if (!r?.sales_rep_id) return [];
+      const { data, error } = await supabase
+        .from("rep_stock")
+        .select("quantity,product_id,products(name,unit)")
+        .eq("sales_rep_id", r.sales_rep_id)
+        .gt("quantity", 0);
+      if (error) throw error;
+      return (
+        (data ?? []) as unknown as {
+          quantity: number;
+          product_id: string;
+          products: { name: string; unit: string } | null;
+        }[]
+      ).map((h) => ({
+        product_id: h.product_id,
+        name: h.products?.name ?? "Product",
+        unit: h.products?.unit ?? "",
+        holding: Number(h.quantity),
+      }));
+    },
+  });
+  const [added, setAdded] = useState<CorrectableReturn["lines"]>([]);
+  const lines = [...entered, ...added];
+  const addable = (held.data ?? []).filter(
+    (h) => !lines.some((l) => l.product_id === h.product_id) && mine(h.name),
   );
   const [date, setDate] = useState(ret.return_date.slice(0, 10));
   const [reason, setReason] = useState("");
@@ -71,6 +119,7 @@ export function CorrectReturnDialog({
   const changed =
     date !== ret.return_date.slice(0, 10) ||
     lines.some((l) => (qty[l.product_id] ?? 0) !== l.quantity);
+  const holdingOf = (id: string) => held.data?.find((h) => h.product_id === id)?.holding;
 
   const save = useMutation({
     mutationFn: async () => {
@@ -137,9 +186,18 @@ export function CorrectReturnDialog({
           <TableBody>
             {lines.map((l) => (
               <TableRow key={l.product_id}>
-                <TableCell>{l.name}</TableCell>
+                <TableCell>
+                  {l.name}
+                  {added.some((a) => a.product_id === l.product_id) && (
+                    <div className="text-xs text-muted-foreground">
+                      added · holding {num(holdingOf(l.product_id) ?? 0)} {l.unit}
+                    </div>
+                  )}
+                </TableCell>
                 <TableCell className="text-right text-muted-foreground">
-                  {num(l.quantity)} {l.unit}
+                  {added.some((a) => a.product_id === l.product_id)
+                    ? "—"
+                    : `${num(l.quantity)} ${l.unit}`}
                 </TableCell>
                 <TableCell className="text-right">
                   <Input
@@ -159,10 +217,41 @@ export function CorrectReturnDialog({
             ))}
           </TableBody>
         </Table>
+        {addable.length > 0 && (
+          <div className="space-y-1">
+            <Select
+              value=""
+              onValueChange={(id) => {
+                const h = addable.find((x) => x.product_id === id);
+                if (!h) return;
+                setAdded((a) => [
+                  ...a,
+                  { product_id: h.product_id, name: h.name, unit: h.unit, quantity: 0 },
+                ]);
+                setQty((q) => ({ ...q, [h.product_id]: 0 }));
+              }}
+            >
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder="+ Add the right product (wrong product returned)" />
+              </SelectTrigger>
+              <SelectContent>
+                {addable.map((h) => (
+                  <SelectItem key={h.product_id} value={h.product_id}>
+                    {h.name} — holding {num(h.holding)} {h.unit}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Wrong product? Set it to 0 above, add the right one here with what really came back,
+              and save — the same return is re-posted.
+            </p>
+          </div>
+        )}
         <CorrectionReasonField
           value={reason}
           onChange={setReason}
-          placeholder="e.g. counted 15 packs, 25 was typed by mistake"
+          placeholder="e.g. 50cl came back, 75cl was picked by mistake"
         />
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
