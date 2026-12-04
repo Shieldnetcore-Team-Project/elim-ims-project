@@ -73,6 +73,7 @@ import {
   getUnitOptionsForCategory,
 } from "@/lib/units";
 import { useRealtimeInvalidate } from "@/lib/realtime";
+import { StoreTransfersCard } from "@/components/store/store-transfers-card";
 import { ADJUSTMENT_REASONS } from "@/lib/adjustment-reasons";
 import { MaterialCombobox } from "@/components/shared/material-picker";
 import {
@@ -661,6 +662,8 @@ function RawMaterialsPage() {
           tone={(damageValue.data ?? 0) > 0 ? "destructive" : "primary"}
         />
       </div>
+
+      {factoryId && <StoreTransfersCard factoryId={factoryId} canAct={write} />}
 
       <Card className="rounded-2xl">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

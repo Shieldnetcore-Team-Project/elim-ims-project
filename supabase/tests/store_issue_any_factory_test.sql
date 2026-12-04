@@ -92,17 +92,14 @@ BEGIN
   PERFORM pg_temp.check(e LIKE '%already in that factory%', 'own factory: ' || COALESCE(e, 'none'));
 END $$;
 
--- @@ Test 5: Lugbe Store -> Kubwa Store (named): stays in Kubwa's Store stock (20261204240000)
+-- @@ Test 5: Lugbe Store -> Kubwa Store: waits for Kubwa Store to accept or send back (20261204240000, 20261204250000)
 DO $$
-DECLARE e text; k0 numeric; l0 numeric; v0 numeric;
+DECLARE e text; k0 numeric; l0 numeric; v0 numeric; rid uuid;
 BEGIN
   PERFORM set_config('test.uid', '8a000000-0000-0000-0000-000000000001', false);
   PERFORM pg_temp.check(EXISTS (SELECT 1 FROM public.issue_recipients_all()
                                  WHERE id = '8a000000-0000-0000-0000-000000000005' AND department = 'store'
                                    AND factory_code = 'water'), 'Kubwa Store person listed');
-  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM public.issue_recipients_all()
-                                     WHERE id = '8a000000-0000-0000-0000-000000000002' AND department = 'store'),
-                        'QC is not a Store person');
   e := pg_temp.err($q$SELECT public.issue_raw_material(jsonb_build_object('material_id', '8c000000-0000-0000-0000-000000000001',
          'quantity', 1, 'to_factory', 'water', 'to_dept', 'store', 'issued_to_user', '8a000000-0000-0000-0000-000000000002'))$q$);
   PERFORM pg_temp.check(e LIKE '%not in the Store%', 'QC refused as Store: ' || COALESCE(e, 'no error'));
@@ -113,13 +110,30 @@ BEGIN
     'quantity', 5, 'to_factory', 'water', 'to_dept', 'store', 'issued_to_user', '8a000000-0000-0000-0000-000000000005',
     'reason', 'top up'));
   PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = '8c000000-0000-0000-0000-000000000001') = l0 - 5, 'Lugbe -5');
+  PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = '8c000000-0000-0000-0000-000000000002') = k0, 'not in Kubwa yet');
+  SELECT id INTO rid FROM store_transfer_receipts WHERE material_id = '8c000000-0000-0000-0000-000000000002' AND status = 'pending';
+  PERFORM pg_temp.check(rid IS NOT NULL, 'pending receipt');
+  PERFORM pg_temp.check((SELECT count(*) FROM public.store_transfers((SELECT id FROM factories WHERE code = 'lugbe')) WHERE id = rid AND direction = 'out') = 1, 'Lugbe sees it going out');
+  e := pg_temp.err(format('SELECT public.accept_store_transfer(%L)', rid));
+  PERFORM pg_temp.check(e IS NOT NULL, 'the issuer cannot accept');
+
+  PERFORM set_config('test.uid', '8a000000-0000-0000-0000-000000000005', false);
+  PERFORM pg_temp.check((SELECT count(*) FROM public.store_transfers((SELECT id FROM factories WHERE code = 'water')) WHERE id = rid AND direction = 'in') = 1, 'Kubwa sees it coming in');
+  PERFORM public.accept_store_transfer(rid);
   PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = '8c000000-0000-0000-0000-000000000002') = k0 + 5, 'Kubwa Store +5');
   PERFORM pg_temp.check((SELECT current_value FROM raw_materials WHERE id = '8c000000-0000-0000-0000-000000000002') = v0 + 250, 'Kubwa value +250');
   PERFORM pg_temp.check(EXISTS (SELECT 1 FROM raw_material_movements WHERE material_id = '8c000000-0000-0000-0000-000000000002'
-                                  AND movement_type = 'transferred' AND quantity = 5 AND reason LIKE 'Received from Lugbe Store — for store%'),
+                                  AND movement_type = 'transferred' AND quantity = 5 AND reason LIKE 'Received from Lugbe Store — accepted by store%'),
                         'received line');
-  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM raw_material_movements WHERE material_id = '8c000000-0000-0000-0000-000000000002'
-                                      AND movement_type = 'issued' AND quantity = 5), 'not issued on to QC / PM');
-  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM qc_store_receipts WHERE material_id = '8c000000-0000-0000-0000-000000000002'
-                                      AND quantity = 5), 'no QC receipt');
+  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM qc_store_receipts WHERE material_id = '8c000000-0000-0000-0000-000000000002' AND quantity = 5), 'no QC receipt');
+
+  -- Again, and sent back.
+  PERFORM set_config('test.uid', '8a000000-0000-0000-0000-000000000001', false);
+  PERFORM public.issue_raw_material(jsonb_build_object('material_id', '8c000000-0000-0000-0000-000000000001',
+    'quantity', 3, 'to_factory', 'water', 'to_dept', 'store'));
+  SELECT id INTO rid FROM store_transfer_receipts WHERE material_id = '8c000000-0000-0000-0000-000000000002' AND status = 'pending';
+  PERFORM set_config('test.uid', '8a000000-0000-0000-0000-000000000005', false);
+  PERFORM public.reject_store_transfer(rid, 'not ordered');
+  PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = '8c000000-0000-0000-0000-000000000001') = l0 - 5, 'Lugbe got the 3 back');
+  PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = '8c000000-0000-0000-0000-000000000002') = k0 + 5, 'Kubwa unchanged');
 END $$;
