@@ -434,7 +434,10 @@ BEGIN
   e := pg_temp.err($q$SELECT public._pf_move('f1000000-0000-0000-0000-000000000001','a1000000-0000-0000-0000-000000000003','d1000000-0000-0000-0000-000000000001','issue_in',100,current_date,null,null,null,null)$q$);
   PERFORM pg_temp.check(e LIKE '%permission denied%', 'ledger helper not callable by clients');
   SELECT COUNT(*) INTO n FROM preform_issues;
-  PERFORM pg_temp.check(n >= 3, 'operator can read issues');
+  PERFORM pg_temp.check(n >= 1, 'operator can read issues');
+  -- 20261204200000: only the preforms issued to them
+  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM preform_issues WHERE operator_id <> 'a1000000-0000-0000-0000-000000000003'),
+                        'operator sees only their own issues');
   RESET ROLE;
 
   PERFORM pg_temp.as_user('8');
