@@ -9,13 +9,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ChevronDown, Gift, Send, Store, UserRound, Users } from "lucide-react";
+import { ChevronDown, Factory, Gift, Send, Store, UserRound, Users } from "lucide-react";
 import { PosDialog } from "@/routes/_app.sales";
 import { MarketerPostDialog, PostToHolderDialog } from "@/routes/_app.distribution";
 import { DistributorPicker } from "./distributor-picker";
 import { ChairmansGiftDialog } from "./chairmans-gift-dialog";
+import { FactoryTransferDialog, useTransferPartner } from "./factory-transfer-dialog";
 
-type Target = "marketer" | "distributor" | "outlet" | "chairmans-gift";
+type Target = "marketer" | "distributor" | "outlet" | "chairmans-gift" | "factory";
 
 // The Warehouse's "Post" menu: where finished products leave the Warehouse.
 //   Marketers            dispatch to the marketer's van stock; the dialog shows
@@ -35,6 +36,8 @@ export function WarehousePostMenu({ factoryId }: { factoryId: string }) {
   const [target, setTarget] = useState<Target | null>(null);
   // Distributors: picked (or added) first, then the sale form opens preset to them.
   const [distributorId, setDistributorId] = useState<string | null>(null);
+  // Kubwa <-> Lugbe (2026-12-04): the other factory's Warehouse.
+  const partner = useTransferPartner(canDispatch ? factoryId : undefined).data ?? null;
 
   if (!canDispatch && !canSell) return null;
 
@@ -91,6 +94,11 @@ export function WarehousePostMenu({ factoryId }: { factoryId: string }) {
               <Gift className="mr-2 h-4 w-4" /> Gift
             </DropdownMenuItem>
           )}
+          {canDispatch && partner && (
+            <DropdownMenuItem onSelect={() => setTarget("factory")}>
+              <Factory className="mr-2 h-4 w-4" /> {partner.name}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog
@@ -116,6 +124,9 @@ export function WarehousePostMenu({ factoryId }: { factoryId: string }) {
           />
         )}
         {target === "chairmans-gift" && <ChairmansGiftDialog factoryId={factoryId} onDone={done} />}
+        {target === "factory" && partner && (
+          <FactoryTransferDialog factoryId={factoryId} partner={partner} onDone={done} />
+        )}
         {target === "outlet" && (
           <PostToHolderDialog factoryId={factoryId} kind="outlet" onDone={done} />
         )}

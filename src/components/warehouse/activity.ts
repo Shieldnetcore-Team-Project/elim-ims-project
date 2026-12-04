@@ -21,7 +21,9 @@ export type Activity = {
     | "returned"
     | "customer_return"
     | "jugs_returned"
-    | "gift";
+    | "gift"
+    | "transfer_out"
+    | "transfer_in";
   reference: string;
   at: string;
   party: string | null;
@@ -49,6 +51,9 @@ export const KIND: Record<
   jugs_returned: { label: "Empty Dispenser Jugs returned", variant: "outline" },
   // Chairman's gifts (CGF-...), 2026-11-14.
   gift: { label: "Chairman's gift", variant: "secondary" },
+  // Kubwa <-> Lugbe (TRF-...), 2026-12-04.
+  transfer_out: { label: "Posted to other factory", variant: "secondary" },
+  transfer_in: { label: "Received from other factory", variant: "default" },
 };
 
 // Which activities have a slip to print: postings print their dispatch slip;
