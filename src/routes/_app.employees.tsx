@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId } from "@/lib/use-factory";
-import { useActiveFactoryCode } from "@/lib/factory-store";
 import { usePermissions } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -129,7 +128,7 @@ type SalaryParts = Pick<
   | "additional_savings"
 >;
 
-/** Gross pay = basic + every allowance (meal = "Productivity", medical = "Inconvenience"). */
+/** Gross pay = basic + every allowance (meal = "Productivity", medical = "Medical"). */
 function grossSalary(e: SalaryParts) {
   return (
     Number(e.basic_salary ?? 0) +
@@ -544,7 +543,6 @@ function EmployeeForm({
   const [paye, setPaye] = useState(Number(editing?.paye_monthly ?? 0));
   const [savingsDed, setSavingsDed] = useState(Number(editing?.savings_deduction ?? 0));
   const [accountName, setAccountName] = useState(editing?.account_name ?? "");
-  const isLugbe = useActiveFactoryCode() === "lugbe";
   const [employmentDate, setEmploymentDate] = useState(editing?.employment_date ?? "");
   const [status, setStatus] = useState(editing?.status ?? "active");
   const [bankName, setBankName] = useState(editing?.bank_name ?? "");
@@ -695,7 +693,7 @@ function EmployeeForm({
             <MoneyInput value={hazard} onChange={setHazard} />
           </div>
           <div>
-            <Label>{isLugbe ? "Medical" : "Inconvenience"}</Label>
+            <Label>Medical</Label>
             <MoneyInput value={medical} onChange={setMedical} />
           </div>
           <div>

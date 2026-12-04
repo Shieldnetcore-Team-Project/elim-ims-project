@@ -9,7 +9,8 @@
 --   Medical, Add. Savings, Gross Pay, PAYE, Loan/Advance, Annual Savings,
 --   Other Ded., Net Pay, Bank; staff grouped by section.
 --
--- 1. employees gains what it lacked (all default 0 / empty, so every
+-- 1. employees gains what it lacked -- for every factory (Kubwa, Lugbe, Jos);
+--    all default 0 / empty, so every
 --    existing employee -- Kubwa included -- is paid exactly as before):
 --      hazard_allowance    "Hazard"            (added to gross)
 --      additional_savings  "Add. Savings"      (added to gross)
