@@ -63,7 +63,7 @@ DECLARE r jsonb;
 BEGIN
   PERFORM pg_temp.act('1');
   PERFORM pg_temp.check(pg_temp.err($q$SELECT public.qc_post_jugs_to_pm('f7700000-0000-0000-0000-000000000001',
-                          0, NULL, 5, NULL, NULL, 'shop')$q$) LIKE '%PM or to the Warehouse%', 'unknown place refused');
+                          0, NULL, 5, NULL, NULL, 'shop')$q$) LIKE '%PM, the Warehouse or the other factory%', 'unknown place refused');
   r := public.qc_post_jugs_to_pm('f7700000-0000-0000-0000-000000000001', 2, 'cracked', 28, NULL, NULL, 'warehouse');
   PERFORM pg_temp.check(r->>'reference' LIKE 'QWH-%', 'warehouse posting numbered QWH');
   PERFORM pg_temp.check((r->>'good')::numeric = 28 AND (r->>'kept')::numeric = 20, 'good 28, 20 kept at QC');

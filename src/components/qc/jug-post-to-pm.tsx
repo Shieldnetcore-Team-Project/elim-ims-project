@@ -38,6 +38,7 @@ import {
 import { useMarketers } from "@/components/jugs/api";
 import type { JugBatch } from "./jug-api";
 import { usePermissions } from "@/lib/permissions";
+import { useTransferPartner } from "@/components/warehouse/factory-transfer-dialog";
 import { useMyProductMatcher } from "@/lib/product-rules";
 import { localDay } from "@/lib/production-shift";
 import { num } from "@/lib/format";
@@ -68,12 +69,15 @@ type Posting = {
   status: "verified" | "received";
   received_at: string | null;
   received_by: string | null;
-  destination?: "pm" | "warehouse" | null;
+  destination?: "pm" | "warehouse" | "factory" | null;
 };
 
-type Dest = "pm" | "warehouse";
-const DEST_NAME: Record<Dest, string> = { pm: "PM", warehouse: "Warehouse" };
-const destOf = (d: string | null | undefined): Dest => (d === "warehouse" ? "warehouse" : "pm");
+// "factory" = the other factory's QC, Kubwa <-> Lugbe (user, 2026-12-04;
+// qc_post_jugs_to_pm p_dest 'factory', 20261204220000).
+type Dest = "pm" | "warehouse" | "factory";
+const DEST_NAME: Record<Dest, string> = { pm: "PM", warehouse: "Warehouse", factory: "other factory" };
+const destOf = (d: string | null | undefined): Dest =>
+  d === "warehouse" ? "warehouse" : d === "factory" ? "factory" : "pm";
 
 const n = (v: unknown) => (v == null ? 0 : Number(v));
 
@@ -156,7 +160,7 @@ export function QcPostToPm({ factoryId }: { factoryId: string }) {
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
-            Jugs with QC — post to PM or Warehouse
+            Jugs with QC — post to PM, Warehouse or the other factory
             <Badge variant={total > 0 ? "default" : "outline"}>{num(total)}</Badge>
           </CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -486,6 +490,8 @@ function PostDialog({
   const [reason, setReason] = useState("");
   const [good, setGood] = useState<number | null>(null);
   const [dest, setDest] = useState<Dest>("pm");
+  const partner = useTransferPartner(factoryId).data ?? null;
+  const destName = (d: Dest) => (d === "factory" && partner ? `${partner.name} QC` : DEST_NAME[d]);
   const goodNow = good ?? Math.max(total - (damaged ?? 0), 0);
   const kept = total - goodNow - (damaged ?? 0);
   const post = useQcJugAction(
@@ -504,7 +510,7 @@ function PostDialog({
       ),
     (r) => {
       const x = r as { reference: string; good: number; damaged: number; kept: number };
-      return `${x.reference}: ${num(n(x.good))} posted to the ${DEST_NAME[dest]}${n(x.damaged) ? `, ${num(n(x.damaged))} damaged` : ""}`;
+      return `${x.reference}: ${num(n(x.good))} sent to ${destName(dest)}${n(x.damaged) ? `, ${num(n(x.damaged))} damaged` : ""}`;
     },
   );
   const problem =
@@ -523,7 +529,7 @@ function PostDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Post jugs to the {DEST_NAME[dest]}</DialogTitle>
+          <DialogTitle>Send jugs to {dest === "factory" ? "" : "the "}{destName(dest)}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="space-y-1.5">
@@ -535,8 +541,15 @@ function PostDialog({
               <SelectContent>
                 <SelectItem value="pm">PM</SelectItem>
                 <SelectItem value="warehouse">Warehouse</SelectItem>
+                {partner && <SelectItem value="factory">{partner.name} QC (other factory)</SelectItem>}
               </SelectContent>
             </Select>
+            {dest === "factory" && partner && (
+              <p className="text-xs text-muted-foreground">
+                The jugs leave this factory now and wait in {partner.name} Quality Control for
+                them to accept, like jugs from the Store.
+              </p>
+            )}
             {dest === "warehouse" && (
               <p className="text-xs text-muted-foreground">
                 The Warehouse accepts the posting; the good jugs then join Empty Jug stock.
@@ -584,7 +597,7 @@ function PostDialog({
               <CountInput value={damaged} onChange={setDamaged} placeholder="0" />
             </div>
             <div className="space-y-1.5">
-              <Label>Good (to the {DEST_NAME[dest]})</Label>
+              <Label>Good (to {dest === "factory" ? "" : "the "}{destName(dest)})</Label>
               <CountInput value={goodNow} onChange={(v) => setGood(v ?? 0)} placeholder="0" />
             </div>
           </div>
@@ -605,7 +618,7 @@ function PostDialog({
             onClick={() => post.mutate(undefined, { onSuccess: onClose })}
           >
             {post.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Post {num(goodNow)} to {DEST_NAME[dest]}
+            Send {num(goodNow)} to {destName(dest)}
           </Button>
         </DialogFooter>
       </DialogContent>
