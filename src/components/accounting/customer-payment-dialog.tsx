@@ -20,6 +20,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { SaleAdjustDialog } from "./sale-adjust-dialog";
 import { Loader2, Percent } from "lucide-react";
 import { todayLagos } from "@/lib/dates";
+import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 const METHODS = ["cash", "transfer", "pos", "card", "cheque"] as const;
 
@@ -50,7 +51,9 @@ export function CustomerPaymentDialog({
   const [owedNow, setOwedNow] = useState(owed);
   const [amount, setAmount] = useState(Math.max(owed, 0));
   const [adjusting, setAdjusting] = useState(false);
-  const [method, setMethod] = useState<(typeof METHODS)[number]>("cash");
+  const [method, setMethod] = useState<(typeof METHODS)[number]>(
+    useStartMethod<(typeof METHODS)[number]>("cash"),
+  );
   const [date, setDate] = useState(todayLagos());
   const [remarks, setRemarks] = useState("");
   // One key per dialog: a double-click replays the first result.
@@ -59,6 +62,7 @@ export function CustomerPaymentDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (!(amount > 0)) throw new Error("Enter the amount received");
+      requireMethod(method);
       const { data, error } = await supabase.rpc("record_payment", {
         payload: {
           factory_id: factoryId,
@@ -131,7 +135,7 @@ export function CustomerPaymentDialog({
             <Label>Method</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as typeof method)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {METHODS.map((m) => (
@@ -153,7 +157,7 @@ export function CustomerPaymentDialog({
         </div>
       </div>
       <DialogFooter>
-        <Button disabled={save.isPending || !(amount > 0)} onClick={() => save.mutate()}>
+        <Button disabled={save.isPending || !(amount > 0) || !method} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Record payment
         </Button>

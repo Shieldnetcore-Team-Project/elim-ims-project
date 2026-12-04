@@ -77,6 +77,7 @@ import { requestDelete } from "@/lib/request-delete";
 import { RequestDeleteDialog } from "@/components/shared/request-delete-dialog";
 import { QuickAddProductDialog, ADD_NEW_ITEM } from "@/components/shared/quick-add-item";
 import { todayLagos } from "@/lib/dates";
+import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 export const Route = createFileRoute("/_app/sales")({
   head: () => ({
@@ -430,6 +431,7 @@ function SalesPage() {
       payments: { amount: number; method: PaymentMethod }[];
       remarks: string;
     }) => {
+      input.payments.forEach((p) => requireMethod(p.method));
       const { data, error } = await supabase.rpc("record_payment", {
         payload: {
           factory_id: factoryId,
@@ -1200,7 +1202,8 @@ function PaymentLinesEditor({
   const update = (i: number, patch: Partial<PaymentLine>) =>
     onChange(payments.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
   const remove = (i: number) => onChange(payments.filter((_, idx) => idx !== i));
-  const add = () => onChange([...payments, { amount: 0, method: "cash" }]);
+  const startMethod = useStartMethod<PaymentMethod>("cash");
+  const add = () => onChange([...payments, { amount: 0, method: startMethod }]);
 
   return (
     <div className="space-y-2">
@@ -1213,7 +1216,7 @@ function PaymentLinesEditor({
           />
           <Select value={p.method} onValueChange={(v) => update(i, { method: v as PaymentMethod })}>
             <SelectTrigger className="w-32 shrink-0">
-              <SelectValue />
+              <SelectValue placeholder="Choose…" />
             </SelectTrigger>
             <SelectContent>
               {methods.map((m) => (
@@ -1254,8 +1257,9 @@ function PayDialog({
   onSubmit: (payments: PaymentLine[], remarks: string) => void;
   saving: boolean;
 }) {
+  const startMethod = useStartMethod<PaymentMethod>("cash");
   const [payments, setPayments] = useState<PaymentLine[]>([
-    { amount: Number(sale.balance), method: "cash" },
+    { amount: Number(sale.balance), method: startMethod },
   ]);
   const [remarks, setRemarks] = useState("");
   const total = payments.reduce((s, p) => s + (p.amount || 0), 0);
@@ -1299,7 +1303,12 @@ function PayDialog({
       </div>
       <DialogFooter>
         <Button
-          disabled={saving || total <= 0 || total > balance}
+          disabled={
+            saving ||
+            total <= 0 ||
+            total > balance ||
+            payments.some((p) => p.amount > 0 && !p.method)
+          }
           onClick={() =>
             onSubmit(
               payments.filter((p) => p.amount > 0),
@@ -1445,7 +1454,7 @@ function AdvancePaymentDialog({ factoryId, onDone }: { factoryId: string; onDone
 
   const [customerId, setCustomerId] = useState("");
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod>(useStartMethod<PaymentMethod>("cash"));
   const [reference, setReference] = useState("");
   const [remarks, setRemarks] = useState("");
   // One key per opening of this dialog: a double-click or a retry after a
@@ -1462,6 +1471,7 @@ function AdvancePaymentDialog({ factoryId, onDone }: { factoryId: string; onDone
     mutationFn: async () => {
       if (!customerId) throw new Error("Select a customer");
       if (amount <= 0) throw new Error("Amount must be greater than 0");
+      requireMethod(method);
       const { data, error } = await supabase.rpc("record_customer_advance", {
         payload: {
           factory_id: factoryId,
@@ -1548,7 +1558,7 @@ function AdvancePaymentDialog({ factoryId, onDone }: { factoryId: string; onDone
             <Label>Payment method</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {(["cash", "transfer", "pos", "card", "cheque"] as PaymentMethod[]).map((m) => (
@@ -1819,12 +1829,13 @@ export function PosDialog({
   // One per checkout: a double tap or a retry after a dropped connection
   // gets the first sale back from create_sale instead of posting it twice.
   const [clientRef] = useState(() => crypto.randomUUID());
+  const startMethod = useStartMethod<PaymentMethod>("cash");
   const [payments, setPayments] = useState<PaymentLine[]>(() => {
     if (editingSale?.pending_payments?.length) return editingSale.pending_payments;
     if (editingSale && editingSale.amount_paid > 0) {
       return [{ amount: editingSale.amount_paid, method: editingSale.payment_method }];
     }
-    return [{ amount: 0, method: "cash" }];
+    return [{ amount: 0, method: startMethod }];
   });
   const amountPaid = useMemo(() => payments.reduce((s, p) => s + (p.amount || 0), 0), [payments]);
   // The customer's real account (ledger-backed): advance they can draw on and
@@ -2006,7 +2017,7 @@ export function PosDialog({
   // (cash, transfer, POS...) is picked. Registered customers keep the box:
   // they may pay part now and owe the rest.
   const autoPay = retailMode && !registeredCustomer && !isPr && moneyMode;
-  const autoPayMethod = payments[0]?.method ?? "cash";
+  const autoPayMethod = payments[0]?.method ?? startMethod;
   useEffect(() => {
     if (!autoPay) return;
     const amount = Math.round(totals.grand * 100) / 100;
@@ -2174,6 +2185,8 @@ export function PosDialog({
   const submit = useMutation({
     mutationFn: async () => {
       if (sellableCart.length === 0) throw new Error("Cart is empty");
+      if (!isPr && moneyMode)
+        payments.filter((p) => p.amount > 0).forEach((p) => requireMethod(p.method));
       const noJarChoice = sellableCart.find((c) => jugOf(c.product_id) && !c.jar_mode);
       if (noJarChoice)
         throw new Error(`Choose Jug + Water or Dispenser Water for ${noJarChoice.name}`);
@@ -2684,7 +2697,7 @@ export function PosDialog({
                     }
                   >
                     <SelectTrigger className="w-32 shrink-0">
-                      <SelectValue />
+                      <SelectValue placeholder="Choose…" />
                     </SelectTrigger>
                     <SelectContent>
                       {PAY_DIALOG_METHODS.map((m) => (

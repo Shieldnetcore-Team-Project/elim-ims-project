@@ -51,6 +51,7 @@ import { toast } from "sonner";
 import { generateReceiptPdf } from "@/lib/pdf";
 import { logAudit } from "@/lib/audit";
 import { todayLagos } from "@/lib/dates";
+import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 export const Route = createFileRoute("/_app/cash-ledger/ledger")({
   head: () => ({
@@ -757,7 +758,7 @@ function NewPaymentDialog({
   };
   const [saleId, setSaleId] = useState<string>("none");
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod>(useStartMethod<PaymentMethod>("cash"));
   const [remarks, setRemarks] = useState("");
   const [date, setDate] = useState(todayLagos());
 
@@ -826,7 +827,7 @@ function NewPaymentDialog({
           <Label>Method</Label>
           <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
             <SelectTrigger>
-              <SelectValue />
+              <SelectValue placeholder="Choose…" />
             </SelectTrigger>
             <SelectContent>
               {(["cash", "transfer", "pos", "card", "cheque"] as PaymentMethod[]).map((m) => (
@@ -870,7 +871,7 @@ function NewPaymentDialog({
       </div>
       <DialogFooter>
         <Button
-          disabled={saving || amount <= 0}
+          disabled={saving || amount <= 0 || !method}
           onClick={() =>
             onSubmit({
               customer_id: customerId === "none" ? null : customerId,
@@ -907,7 +908,7 @@ function NewPaymentDialog({
 // permission for it now that it lives here.
 function CashOutDialog({ factoryId, onDone }: { factoryId: string; onDone: () => void }) {
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod>(useStartMethod<PaymentMethod>("cash"));
   const [receivedFrom, setReceivedFrom] = useState("");
   const [notes, setNotes] = useState("");
   const [recordedBy, setRecordedBy] = useState("");
@@ -917,6 +918,7 @@ function CashOutDialog({ factoryId, onDone }: { factoryId: string; onDone: () =>
     mutationFn: async () => {
       if (amount <= 0) throw new Error("Amount must be greater than 0");
       if (!recordedBy.trim()) throw new Error("Enter who is recording this transaction");
+      requireMethod(method);
       const { data, error } = await supabase.rpc("create_cash_transaction", {
         payload: {
           factory_id: factoryId,
@@ -958,7 +960,7 @@ function CashOutDialog({ factoryId, onDone }: { factoryId: string; onDone: () =>
             <Label>Payment method</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {(["cash", "transfer", "pos", "card", "cheque"] as PaymentMethod[]).map((m) => (
@@ -992,7 +994,10 @@ function CashOutDialog({ factoryId, onDone }: { factoryId: string; onDone: () =>
         </div>
       </div>
       <DialogFooter>
-        <Button disabled={submit.isPending || amount <= 0} onClick={() => submit.mutate()}>
+        <Button
+          disabled={submit.isPending || amount <= 0 || !method}
+          onClick={() => submit.mutate()}
+        >
           {submit.isPending ? "Saving…" : "Cash Out"}
         </Button>
       </DialogFooter>
@@ -1006,7 +1011,7 @@ function TransactionForm({ factoryId, onDone }: { factoryId: string; onDone: () 
   const [date, setDate] = useState(todayLagos());
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod>(useStartMethod<PaymentMethod>("cash"));
   const [payerPayee, setPayerPayee] = useState("");
   const [reference, setReference] = useState("");
   const [recordedBy, setRecordedBy] = useState("");
@@ -1030,6 +1035,7 @@ function TransactionForm({ factoryId, onDone }: { factoryId: string; onDone: () 
     mutationFn: async () => {
       if (amount <= 0) throw new Error("Amount must be > 0");
       if (!recordedBy.trim()) throw new Error("Enter who is recording this transaction");
+      requireMethod(method);
       const { data, error } = await supabase.rpc("create_cash_transaction", {
         payload: {
           factory_id: factoryId,
@@ -1119,7 +1125,7 @@ function TransactionForm({ factoryId, onDone }: { factoryId: string; onDone: () 
             <Label>Payment method</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {(["cash", "transfer", "pos", "card", "cheque", "credit"] as PaymentMethod[]).map(
@@ -1155,7 +1161,7 @@ function TransactionForm({ factoryId, onDone }: { factoryId: string; onDone: () 
         </div>
       </div>
       <DialogFooter>
-        <Button disabled={save.isPending || amount <= 0} onClick={() => save.mutate()}>
+        <Button disabled={save.isPending || amount <= 0 || !method} onClick={() => save.mutate()}>
           {save.isPending ? "Saving…" : "Record Transaction"}
         </Button>
       </DialogFooter>

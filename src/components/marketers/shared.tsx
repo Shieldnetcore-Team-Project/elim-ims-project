@@ -33,6 +33,7 @@ import {
   type PeriodKey,
 } from "@/lib/marketer-accounts";
 import { todayLagos } from "@/lib/dates";
+import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 // ------------------------------------------------------------- period pick ---
 
@@ -302,7 +303,9 @@ export function InvoicePaymentDialog({
 }) {
   const qc = useQueryClient();
   const [amount, setAmount] = useState(owed > 0 ? String(owed) : "");
-  const [method, setMethod] = useState<(typeof METHODS)[number]>("cash");
+  const [method, setMethod] = useState<(typeof METHODS)[number]>(
+    useStartMethod<(typeof METHODS)[number]>("cash"),
+  );
   const [date, setDate] = useState(todayLagos());
   const [reference, setReference] = useState("");
   const [byRep, setByRep] = useState(!!repId);
@@ -312,6 +315,7 @@ export function InvoicePaymentDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (!(value > 0)) throw new Error("Enter the amount received");
+      requireMethod(method);
       if (method !== "cash" && !reference.trim())
         throw new Error("Enter the transfer / POS / cheque reference");
       const { data, error } = await supabase.rpc("record_payment", {
@@ -373,7 +377,7 @@ export function InvoicePaymentDialog({
             <Label>Method</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as typeof method)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {METHODS.map((m) => (
@@ -415,7 +419,7 @@ export function InvoicePaymentDialog({
         )}
       </div>
       <DialogFooter>
-        <Button disabled={save.isPending || !(value > 0)} onClick={() => save.mutate()}>
+        <Button disabled={save.isPending || !(value > 0) || !method} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Record payment
         </Button>

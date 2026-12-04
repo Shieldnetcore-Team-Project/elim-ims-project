@@ -36,6 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Plus, Check, X, Ban } from "lucide-react";
+import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 export type AdjustmentEffect = "credit_up" | "credit_down" | "debt_up" | "debt_down" | "refund";
 
@@ -126,7 +127,7 @@ export function AdjustmentRequestDialog({
   const [customerId, setCustomerId] = useState(presetCustomerId ?? "");
   const [effect, setEffect] = useState<AdjustmentEffect>("credit_up");
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod>(useStartMethod<PaymentMethod>("cash"));
   const [reason, setReason] = useState("");
 
   const account = useCustomerAccount(customerId || undefined);
@@ -139,6 +140,7 @@ export function AdjustmentRequestDialog({
       if (!customerId) throw new Error("Select a customer");
       if (amount <= 0) throw new Error("Amount must be greater than 0");
       if (!reason.trim()) throw new Error("A reason is required");
+      if (effect === "refund") requireMethod(method);
       if (amount > 0 && after.problem) throw new Error(after.problem);
       const { error } = await (supabase as any).rpc("request_customer_adjustment", {
         payload: {
@@ -231,7 +233,7 @@ export function AdjustmentRequestDialog({
             <Label>Refund paid by</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {(["cash", "transfer", "pos", "card", "cheque"] as PaymentMethod[]).map((m) => (

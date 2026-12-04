@@ -57,6 +57,7 @@ import { generateReceiptPdf, generateDebtStatementPdf } from "@/lib/pdf";
 import { saleLineName } from "@/lib/sale-line-name";
 import { CustomerProfileDialog, type Customer } from "@/routes/_app.customers";
 import { todayLagos } from "@/lib/dates";
+import { PICK_METHOD_MESSAGE, useStartMethod } from "@/lib/payment-method-start";
 
 export const Route = createFileRoute("/_app/cash-ledger/debts")({
   head: () => ({
@@ -679,7 +680,8 @@ function DebtDetailDialog({
   const outstanding = Number(debt.outstanding);
   const [adding, setAdding] = useState(false);
   const [amount, setAmount] = useState(outstanding);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const startMethod = useStartMethod<PaymentMethod>("cash");
+  const [method, setMethod] = useState<PaymentMethod>(startMethod);
   const [remarks, setRemarks] = useState("");
 
   const payments = useQuery({
@@ -697,12 +699,16 @@ function DebtDetailDialog({
 
   const startAdd = () => {
     setAmount(outstanding);
-    setMethod("cash");
+    setMethod(startMethod);
     setRemarks("");
     setAdding(true);
   };
 
   const submit = () => {
+    if (!method) {
+      toast.error(PICK_METHOD_MESSAGE);
+      return;
+    }
     onAddPayment(amount, method, remarks);
     setAdding(false);
   };
@@ -783,7 +789,7 @@ function DebtDetailDialog({
               <Label>Method</Label>
               <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
                 <SelectTrigger>
-                  <SelectValue />
+                  <SelectValue placeholder="Choose…" />
                 </SelectTrigger>
                 <SelectContent>
                   {(["cash", "transfer", "pos", "card", "cheque"] as PaymentMethod[]).map((m) => (
@@ -802,7 +808,10 @@ function DebtDetailDialog({
               <Button variant="ghost" onClick={() => setAdding(false)}>
                 Cancel
               </Button>
-              <Button disabled={saving || amount <= 0 || amount > outstanding} onClick={submit}>
+              <Button
+                disabled={saving || amount <= 0 || amount > outstanding || !method}
+                onClick={submit}
+              >
                 {saving ? "Saving…" : "Record & Print Receipt"}
               </Button>
             </div>

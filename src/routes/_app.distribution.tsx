@@ -91,6 +91,7 @@ import { PostingDiscountButton } from "@/components/accounting/posting-discount-
 import { useCanDiscountPostings } from "@/lib/posting-discount";
 import { CorrectionDateReason } from "@/components/warehouse/correct-posting";
 import { todayLagos } from "@/lib/dates";
+import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 // The Distribution page moved to the Accountant page (user, 2026-11-02):
 // Reps & outlets and Cash remitted are its tabs there; dispatches are
@@ -2590,7 +2591,7 @@ export function RemittanceDialog({
 }) {
   const [repId, setRepId] = useState(presetRepId);
   const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState("cash");
+  const [method, setMethod] = useState<string>(useStartMethod<string>("cash"));
   const [date, setDate] = useState(todayLagos());
   const [remarks, setRemarks] = useState(presetRemarks);
 
@@ -2598,6 +2599,7 @@ export function RemittanceDialog({
     mutationFn: async () => {
       if (!repId) throw new Error("Select a sales rep");
       if (amount <= 0) throw new Error("Amount must be > 0");
+      requireMethod(method);
       const { data, error } = await supabase.rpc("record_rep_remittance", {
         payload: {
           factory_id: factoryId,
@@ -2649,7 +2651,7 @@ export function RemittanceDialog({
             <Label>Method</Label>
             <Select value={method} onValueChange={setMethod}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {["cash", "transfer", "pos", "card", "cheque"].map((m) => (
@@ -5120,7 +5122,9 @@ function RecordCustomerSaleDialog({
   ]);
   const [date, setDate] = useState(today);
   const [paid, setPaid] = useState(0);
-  const [method, setMethod] = useState<(typeof COLLECT_METHODS)[number]>("cash");
+  const [method, setMethod] = useState<(typeof COLLECT_METHODS)[number]>(
+    useStartMethod<(typeof COLLECT_METHODS)[number]>("cash"),
+  );
   const [remarks, setRemarks] = useState("");
 
   // Through rep_van_stock: an accountant can't read products directly, so a
@@ -5144,6 +5148,7 @@ function RecordCustomerSaleDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (clean.length === 0) throw new Error("Add at least one product with its packs");
+      if (paid > 0) requireMethod(method);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
       const { data, error } = await (supabase as any).rpc("record_marketer_customer_sale", {
         payload: {
@@ -5328,7 +5333,7 @@ function RecordCustomerSaleDialog({
           <Label>Method</Label>
           <Select value={method} onValueChange={(v) => setMethod(v as typeof method)}>
             <SelectTrigger>
-              <SelectValue />
+              <SelectValue placeholder="Choose…" />
             </SelectTrigger>
             <SelectContent>
               {COLLECT_METHODS.map((m) => (
@@ -5668,7 +5673,9 @@ function CollectPaymentDialog({
 }) {
   const qc = useQueryClient();
   const [amount, setAmount] = useState(owed > 0 ? String(owed) : "");
-  const [method, setMethod] = useState<(typeof COLLECT_METHODS)[number]>("cash");
+  const [method, setMethod] = useState<(typeof COLLECT_METHODS)[number]>(
+    useStartMethod<(typeof COLLECT_METHODS)[number]>("cash"),
+  );
   const [remarks, setRemarks] = useState("");
   // One key per dialog: a double-click replays the first result.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
@@ -5677,6 +5684,7 @@ function CollectPaymentDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (!(value > 0)) throw new Error("Enter the amount collected");
+      requireMethod(method);
       const { data, error } = await supabase.rpc("record_payment", {
         payload: {
           factory_id: factoryId,
@@ -5728,7 +5736,7 @@ function CollectPaymentDialog({
             <Label>Method</Label>
             <Select value={method} onValueChange={(v) => setMethod(v as typeof method)}>
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder="Choose…" />
               </SelectTrigger>
               <SelectContent>
                 {COLLECT_METHODS.map((m) => (
@@ -5753,7 +5761,7 @@ function CollectPaymentDialog({
         </p>
       </div>
       <DialogFooter>
-        <Button disabled={save.isPending || !(value > 0)} onClick={() => save.mutate()}>
+        <Button disabled={save.isPending || !(value > 0) || !method} onClick={() => save.mutate()}>
           {save.isPending ? "Saving…" : "Record payment"}
         </Button>
       </DialogFooter>
