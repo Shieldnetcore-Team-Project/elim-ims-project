@@ -45,11 +45,34 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
   // Only the administrator changes products here (user, 2026-11-01); the
   // database refuses anyone else (20261101110000).
   const isAdmin = useIsAdmin();
-  const canPrice = isAdmin;
+  // A per-factory price editor (product_price_editors, 20261205100000 --
+  // Ossai at Lugbe): changes this factory's selling and cost prices only;
+  // adding, renaming and deleting products stay the administrator's.
+  const priceEditor = useQuery({
+    queryKey: ["product-price-editor", factoryId],
+    enabled: !isAdmin,
+    queryFn: async () => {
+      const uid = (await supabase.auth.getUser()).data.user?.id;
+      if (!uid) return false;
+      const { data, error } = await supabase
+        .from("product_price_editors" as never)
+        .select("user_id")
+        .eq("user_id", uid)
+        .eq("factory_id", factoryId)
+        .maybeSingle();
+      if (error) return false;
+      return !!data;
+    },
+  });
+  const isPriceEditor = !isAdmin && priceEditor.data === true;
+  const canPrice = isAdmin || isPriceEditor;
   const canManage = isAdmin;
+  // The cost price is edited in place by a price editor (admins use the pencil).
+  const canCost = isPriceEditor;
   const [q, setQ] = useState("");
   // Prices typed but not saved yet, by product id.
   const [drafts, setDrafts] = useState<Record<string, number>>({});
+  const [costDrafts, setCostDrafts] = useState<Record<string, number>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PriceRow | null>(null);
   const [deleting, setDeleting] = useState<PriceRow | null>(null);
@@ -119,6 +142,11 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
   const changed = (products.data ?? []).filter(
     (p) => drafts[p.id] !== undefined && drafts[p.id] !== Number(p.unit_price),
   );
+  const costOf = (p: PriceRow) => costDrafts[p.id] ?? Number(p.cost_price ?? 0);
+  const changedCost = (products.data ?? []).filter(
+    (p) => costDrafts[p.id] !== undefined && costDrafts[p.id] !== Number(p.cost_price ?? 0),
+  );
+  const changeCount = changed.length + changedCost.length;
 
   // What looks wrong about a new price: a big jump, or the same price as
   // another product (e.g. Dispenser Water typed at Empty Jug's price).
@@ -186,13 +214,23 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
 
   const save = useMutation({
     mutationFn: async () => {
-      if (changed.length === 0) return { n: 0, fixed: 0 };
-      const { data, error } = await supabase.rpc(
-        "set_product_prices" as never,
-        { p_prices: changed.map((p) => ({ id: p.id, unit_price: drafts[p.id] })) } as never,
-      );
-      if (error) throw error;
-      const n = (data as unknown as { changed?: number })?.changed ?? changed.length;
+      let n = 0;
+      if (changed.length > 0) {
+        const { data, error } = await supabase.rpc(
+          "set_product_prices" as never,
+          { p_prices: changed.map((p) => ({ id: p.id, unit_price: drafts[p.id] })) } as never,
+        );
+        if (error) throw error;
+        n = (data as unknown as { changed?: number })?.changed ?? changed.length;
+      }
+      for (const p of changedCost) {
+        const { error } = await supabase.rpc(
+          "set_product_cost_price" as never,
+          { p_id: p.id, p_cost: costDrafts[p.id] } as never,
+        );
+        if (error) throw error;
+        n += 1;
+      }
       // The old price was a mistake: postings and returns made at it follow.
       let fixed = 0;
       if (fixOld)
@@ -218,6 +256,7 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
           (fixOld ? ` — ${fixed} posting / return line(s) corrected` : ""),
       );
       setDrafts({});
+      setCostDrafts({});
       setConfirming(false);
       setFixOld(false);
       invalidate();
@@ -231,7 +270,7 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
         <AlertDialogContent className="max-w-lg">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Save {changed.length === 1 ? "this price" : "these prices"}?
+              Save {changeCount === 1 ? "this price" : "these prices"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               New postings, sales and returns use the new price from now on.
@@ -256,34 +295,46 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
                 </div>
               );
             })}
-            <div className="space-y-2 rounded-md border p-2">
-              <div className="flex items-start gap-2">
-                <Checkbox
-                  id="fix-old-price"
-                  checked={fixOld}
-                  onCheckedChange={(v) => setFixOld(v === true)}
-                />
-                <Label htmlFor="fix-old-price" className="text-sm font-normal leading-snug">
-                  The old price was a mistake: also correct postings and returns made at the old
-                  price
-                </Label>
-              </div>
-              {fixOld && (
-                <div className="flex items-center gap-2 pl-6 text-xs">
-                  since
-                  <Input
-                    type="date"
-                    className="h-8 w-40"
-                    value={fixFrom}
-                    max={new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" })}
-                    onChange={(e) => e.target.value && setFixFrom(e.target.value)}
-                  />
-                  <span className="text-muted-foreground">
-                    (marketers&apos; and the shop&apos;s accounts follow)
+            {changedCost.map((p) => (
+              <div key={`cost-${p.id}`} className="rounded-md border p-2">
+                <div className="flex justify-between gap-2">
+                  <span className="font-medium">{p.name} — cost price</span>
+                  <span>
+                    {money(Number(p.cost_price ?? 0))} → <b>{money(costDrafts[p.id])}</b>
                   </span>
                 </div>
-              )}
-            </div>
+              </div>
+            ))}
+            {isAdmin && changed.length > 0 && (
+              <div className="space-y-2 rounded-md border p-2">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="fix-old-price"
+                    checked={fixOld}
+                    onCheckedChange={(v) => setFixOld(v === true)}
+                  />
+                  <Label htmlFor="fix-old-price" className="text-sm font-normal leading-snug">
+                    The old price was a mistake: also correct postings and returns made at the old
+                    price
+                  </Label>
+                </div>
+                {fixOld && (
+                  <div className="flex items-center gap-2 pl-6 text-xs">
+                    since
+                    <Input
+                      type="date"
+                      className="h-8 w-40"
+                      value={fixFrom}
+                      max={new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" })}
+                      onChange={(e) => e.target.value && setFixFrom(e.target.value)}
+                    />
+                    <span className="text-muted-foreground">
+                      (marketers&apos; and the shop&apos;s accounts follow)
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={save.isPending}>Cancel</AlertDialogCancel>
@@ -325,7 +376,7 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
           {canPrice && (
             <Button
               className="gap-2"
-              disabled={changed.length === 0 || save.isPending}
+              disabled={changeCount === 0 || save.isPending}
               onClick={() => setConfirming(true)}
             >
               <Save className="h-4 w-4" /> {save.isPending ? "Saving…" : "Save changes"}
@@ -350,6 +401,7 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
                 <TableHead>Product</TableHead>
                 <TableHead>Unit</TableHead>
                 <TableHead className="w-48">Selling price (per unit)</TableHead>
+                {canCost && <TableHead className="w-48">Cost price (per unit)</TableHead>}
                 {canManage && <TableHead className="w-12"></TableHead>}
               </TableRow>
             </TableHeader>
@@ -375,6 +427,15 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
                         money(Number(p.unit_price))
                       )}
                     </TableCell>
+                    {canCost && (
+                      <TableCell>
+                        <MoneyInput
+                          min={0}
+                          value={costOf(p)}
+                          onChange={(v) => setCostDrafts((d) => ({ ...d, [p.id]: v }))}
+                        />
+                      </TableCell>
+                    )}
                     {canManage && (
                       <TableCell className="text-right">
                         <Button
@@ -411,6 +472,7 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
                       </TableCell>
                       <TableCell>{p.unit}</TableCell>
                       <TableCell>{money(jugPlusWater)}</TableCell>
+                      {canCost && <TableCell />}
                       {canManage && <TableCell />}
                     </TableRow>
                   )}
@@ -419,7 +481,7 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={canManage ? 4 : 3}
+                    colSpan={3 + (canManage ? 1 : 0) + (canCost ? 1 : 0)}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {products.isLoading ? "Loading…" : "No products found."}
@@ -429,10 +491,10 @@ export function ProductPricesCard({ factoryId }: { factoryId: string }) {
             </TableBody>
           </Table>
         </div>
-        {changed.length > 0 && (
+        {changeCount > 0 && (
           <p className="text-xs text-muted-foreground">
-            {changed.length === 1 ? "1 price changed" : `${changed.length} prices changed`} — click
-            Save changes to keep {changed.length === 1 ? "it" : "them"}.
+            {changeCount === 1 ? "1 price changed" : `${changeCount} prices changed`} — click Save
+            changes to keep {changeCount === 1 ? "it" : "them"}.
           </p>
         )}
       </CardContent>
