@@ -49,16 +49,19 @@ export function ProductForm({
   categories,
   editing,
   onDone,
+  canEdit = false,
 }: {
   factoryId: string;
   categories: Category[];
   editing: ProductFormProduct | null;
   onDone: () => void;
+  // This factory's price editor (product_price_editors, 20261205110000).
+  canEdit?: boolean;
 }) {
-  // Changing a product is the administrator's (20261101110000); anyone else
-  // sees it read-only.
+  // Changing a product is the administrator's (20261101110000) or the
+  // factory's price editor's; anyone else sees it read-only.
   const isAdmin = useIsAdmin();
-  const locked = !!editing && !isAdmin;
+  const locked = !!editing && !isAdmin && !canEdit;
   const unitsOfMeasure = useUnitsOfMeasure();
   const unitOptions = unitsOfMeasure.data ?? UNIT_OPTIONS_FALLBACK;
   const [name, setName] = useState(editing?.name ?? "");

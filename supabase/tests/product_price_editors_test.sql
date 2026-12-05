@@ -44,11 +44,25 @@ BEGIN
   PERFORM pg_temp.check(e LIKE '%another factory%', 'B price refused: ' || COALESCE(e, 'none'));
   e := pg_temp.err($q$SELECT public.set_product_cost_price('b9200000-0000-0000-0000-000000000002', 60)$q$);
   PERFORM pg_temp.check(e LIKE '%Only an administrator%', 'B cost refused: ' || COALESCE(e, 'none'));
-  e := pg_temp.err($q$UPDATE products SET name = 'X' WHERE id = 'b9200000-0000-0000-0000-000000000001'$q$);
-  PERFORM pg_temp.check(e LIKE '%Only an administrator%', 'rename refused: ' || COALESCE(e, 'none'));
+  e := pg_temp.err($q$SELECT public.delete_product('b9200000-0000-0000-0000-000000000002')$q$);
+  PERFORM pg_temp.check(e LIKE '%Only an administrator%', 'B delete refused: ' || COALESCE(e, 'none'));
 
   PERFORM set_config('test.uid', 'a9200000-0000-0000-0000-000000000002', false);
   e := pg_temp.err($q$SELECT public.set_product_prices('[{"id":"b9200000-0000-0000-0000-000000000001","unit_price":130}]'::jsonb)$q$);
   PERFORM pg_temp.check(e LIKE '%Only an administrator%', 'no grant refused: ' || COALESCE(e, 'none'));
   PERFORM pg_temp.check((SELECT unit_price FROM products WHERE id = 'b9200000-0000-0000-0000-000000000002') = 100, 'B unchanged');
+END $$;
+
+-- @@ Test 3: the editor renames, adds and deletes factory A's products; B's name stays
+DO $$
+DECLARE r jsonb;
+BEGIN
+  PERFORM set_config('test.uid', 'a9200000-0000-0000-0000-000000000001', false);
+  UPDATE products SET name = 'PP A renamed', unit = 'Bag' WHERE id = 'b9200000-0000-0000-0000-000000000001';
+  PERFORM pg_temp.check((SELECT name FROM products WHERE id = 'b9200000-0000-0000-0000-000000000001') = 'PP A renamed', 'renamed');
+  PERFORM pg_temp.check(pg_temp.err($q$UPDATE products SET name = 'X' WHERE id = 'b9200000-0000-0000-0000-000000000002'$q$) LIKE '%Only an administrator%', 'B rename refused');
+  INSERT INTO products(id, factory_id, name, unit, unit_price, cost_price, current_stock, product_type, active)
+  VALUES ('b9200000-0000-0000-0000-000000000003', 'f9200000-0000-0000-0000-000000000001', 'PP New', 'Pack', 10, 5, 0, 'finished', true);
+  r := public.delete_product('b9200000-0000-0000-0000-000000000003');
+  PERFORM pg_temp.check(r->>'mode' = 'deleted', 'deleted: ' || r::text);
 END $$;
