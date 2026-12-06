@@ -7,21 +7,9 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { Fuel, Pencil, Plus, Printer, Trash2, PackagePlus } from "lucide-react";
 import { money, num } from "@/lib/format";
 import { localDay } from "@/lib/production-shift";
-import { useFactorySettings } from "@/lib/use-factory";
-import { useCurrentUserName } from "@/lib/use-current-user";
-import {
-  drawLetterhead,
-  finishPdf,
-  letterheadPrintedBy,
-  letterheadSection,
-  letterheadTable,
-  type CompanyLike,
-} from "@/lib/pdf";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,69 +39,35 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { db } from "./shared";
+import {
+  AREAS,
+  AREA_LABEL,
+  areaOf,
+  dayOf,
+  ddmmyyyy,
+  monthLabel,
+  monthRange,
+  type Entry,
+  type PetrolLedger,
+  type StockItem,
+  type StockMove,
+} from "./maintenance-report";
 
-export type SheetVehicle = { id: string; plate_number: string };
-
-type StockItem = {
-  id: string;
-  name: string;
-  unit: string | null;
-  kind: "fuel" | "oil" | "solvent";
-  stock: number;
-  unit_cost: number | null;
-  opening: number;
-  closing: number;
-};
-type StockMove = {
-  id: string;
-  material_id: string;
-  type: string;
-  quantity: number;
-  unit_cost: number | null;
-  reference: string | null;
-  reason: string | null;
-  at: string;
-  before: number | null;
-  after: number | null;
-  by: string | null;
-};
-type Entry = {
-  id: string;
-  expense_number: string;
-  expense_date: string;
-  category: string;
-  description: string | null;
-  amount: number;
-  vehicle_id: string | null;
-  asset_name: string | null;
-  driver_name: string | null;
-  line_kind: string | null;
-  quantity: number | null;
-  unit_price: number | null;
-  material_id: string | null;
-  movement_id: string | null;
-  approved_by_text: string | null;
-  paid_by_text: string | null;
-  payment_method: string | null;
-  details: Record<string, number | string | null> | null;
-  approval_status: "pending_review" | "approved" | "rejected";
-  vehicles?: { plate_number: string } | null;
-};
+export type SheetVehicle = { id: string; plate_number: string; driver_name?: string | null };
 
 const KIND_LABEL: Record<string, string> = { fuel: "Fuel", oil: "Engine oil", solvent: "Solvent" };
 // Suggestions for "what it was for" when it is not a vehicle (the sheet's rows).
-const ASSETS = ["600KVA GEN", "55KVA GEN", "TOP UP", "ROTWELL CODER", "BIZACODE CODER", "FACTORY"];
+const ASSETS = [
+  "600KVA GEN",
+  "55KVA GEN",
+  "650KVA OLD GEN",
+  "COMPRESSOR",
+  "TOP UP",
+  "ROTWELL CODER",
+  "BIZACODE CODER",
+  "FACTORY",
+];
 
-const monthRange = (month: string) => {
-  const [y, m] = month.split("-").map(Number);
-  const last = new Date(y, m, 0).getDate();
-  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
-};
-const monthLabel = (month: string) =>
-  new Date(`${month}-01T12:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-const dayOf = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
-const ddmmyyyy = (d: string) => d.split("-").reverse().join("/");
 const forOf = (e: Entry) => e.vehicles?.plate_number ?? e.asset_name ?? "—";
 
 export function useStockSheet(factoryId: string | null | undefined, from: string, to: string) {
@@ -132,7 +86,23 @@ export function useStockSheet(factoryId: string | null | undefined, from: string
   });
 }
 
-function useMonthEntries(factoryId: string | null | undefined, from: string, to: string) {
+export function usePetrolLedger(factoryId: string | null | undefined, from: string, to: string) {
+  return useQuery({
+    queryKey: ["maintenance-petrol-ledger", factoryId, from, to],
+    enabled: !!factoryId,
+    queryFn: async () => {
+      const { data, error } = await db.rpc("maintenance_petrol_ledger", {
+        p_factory: factoryId,
+        p_from: from,
+        p_to: to,
+      });
+      if (error) throw error;
+      return data as PetrolLedger;
+    },
+  });
+}
+
+export function useMonthEntries(factoryId: string | null | undefined, from: string, to: string) {
   return useQuery({
     queryKey: ["maintenance-sheet-entries", factoryId, from, to],
     enabled: !!factoryId,
@@ -158,6 +128,7 @@ function useInvalidate() {
     for (const k of [
       "maintenance-stock-sheet",
       "maintenance-sheet-entries",
+      "maintenance-petrol-ledger",
       "maintenance-expenses",
       "maintenance-expense-heads",
     ])
@@ -391,9 +362,21 @@ export function FuelOilTab({
         )}
       </div>
 
+      <PetrolSection
+        factoryId={factoryId}
+        month={month}
+        entries={entries.data ?? []}
+        vehicles={vehicles}
+        canCreate={canCreate}
+        canEdit={canEdit}
+        canDelete={canDelete}
+      />
+
       <Card className="rounded-2xl">
         <CardHeader>
-          <CardTitle className="text-base">Used — {monthLabel(month)}</CardTitle>
+          <CardTitle className="text-base">
+            Diesel, engine oil &amp; solvent used — {monthLabel(month)}
+          </CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <Table>
@@ -738,6 +721,433 @@ export function FuelOilTab({
   );
 }
 
+// ============================================================ Petrol (section B)
+// Petrol is a money deposit at the filling station: a b/f balance, deposits
+// paid in, and fills per vehicle / driver taken off it.
+const emptyFill = () => ({
+  id: "",
+  expense_date: localDay(),
+  vehicle_id: "",
+  asset_name: "",
+  driver_name: "",
+  quantity: 0,
+  unit_price: 0,
+  amount: 0,
+  description: "",
+});
+const emptyMoney = () => ({
+  id: "",
+  entry_date: localDay(),
+  kind: "deposit" as "deposit" | "bf",
+  amount: "",
+  reference: "",
+  notes: "",
+});
+
+function PetrolSection({
+  factoryId,
+  month,
+  entries,
+  vehicles,
+  canCreate,
+  canEdit,
+  canDelete,
+}: {
+  factoryId: string | null | undefined;
+  month: string;
+  entries: Entry[];
+  vehicles: SheetVehicle[];
+  canCreate: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+}) {
+  const { from, to } = monthRange(month);
+  const ledger = usePetrolLedger(factoryId, from, to);
+  const invalidate = useInvalidate();
+  const fills = entries.filter((e) => e.line_kind === "petrol");
+  const moneyRows = ledger.data?.money ?? [];
+  const opening = Number(ledger.data?.opening ?? 0);
+  // running balance through the month; a b/f after the 1st resets it
+  const events = [
+    ...moneyRows.map((m) => ({
+      d: m.entry_date,
+      o: m.kind === "bf" ? 0 : 1,
+      a: Number(m.amount),
+      bf: m.kind === "bf",
+    })),
+    ...fills.map((f) => ({ d: f.expense_date, o: 2, a: -Number(f.amount), bf: false })),
+  ].sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o);
+  let balance = opening;
+  for (const e of events) balance = e.bf ? (e.d > from ? e.a : balance) : balance + e.a;
+  const deposits = moneyRows
+    .filter((m) => m.kind === "deposit")
+    .reduce((t, m) => t + Number(m.amount), 0);
+  const used = fills.reduce((t, f) => t + Number(f.amount), 0);
+
+  const [fill, setFill] = useState<ReturnType<typeof emptyFill> | null>(null);
+  const [mny, setMny] = useState<ReturnType<typeof emptyMoney> | null>(null);
+  const saveFill = useMutation({
+    mutationFn: async (f: ReturnType<typeof emptyFill>) => {
+      const { error } = await db.rpc("save_maintenance_petrol", {
+        payload: {
+          ...f,
+          id: f.id || null,
+          factory_id: factoryId,
+          vehicle_id: f.vehicle_id || null,
+          quantity: f.quantity || null,
+          unit_price: f.unit_price || null,
+          amount: f.amount || null,
+        },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Petrol fill saved");
+      setFill(null);
+      invalidate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const removeFill = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await db.rpc("delete_maintenance_expense", { p_id: id });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Removed");
+      invalidate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const saveMoney = useMutation({
+    mutationFn: async (m: ReturnType<typeof emptyMoney>) => {
+      const { error } = await db.rpc("save_maintenance_petrol_money", {
+        payload: { ...m, id: m.id || null, factory_id: factoryId, amount: Number(m.amount) },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Saved");
+      setMny(null);
+      invalidate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const removeMoney = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await db.rpc("delete_maintenance_petrol_money", { p_id: id });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Removed");
+      invalidate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const driverOf = (id: string) => vehicles.find((v) => v.id === id)?.driver_name ?? "";
+
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+        <CardTitle className="text-base">Petrol deposit — {monthLabel(month)}</CardTitle>
+        {canCreate && (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setMny(emptyMoney())}>
+              <PackagePlus className="mr-2 h-4 w-4" /> Petrol deposit
+            </Button>
+            <Button onClick={() => setFill(emptyFill())}>
+              <Fuel className="mr-2 h-4 w-4" /> Log petrol fill
+            </Button>
+          </div>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4 overflow-x-auto">
+        <div className="grid gap-3 sm:grid-cols-4">
+          {(
+            [
+              ["Opening balance", opening],
+              ["Deposits", deposits],
+              ["Fills", used],
+              ["Balance", balance],
+            ] as const
+          ).map(([label, v]) => (
+            <div key={label} className="rounded-xl border p-3">
+              <div className="text-xs text-muted-foreground">{label}</div>
+              <div className={`text-lg font-semibold ${v < 0 ? "text-destructive" : ""}`}>
+                {money(v)}
+              </div>
+            </div>
+          ))}
+        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Date</TableHead>
+              <TableHead>Plate no / for</TableHead>
+              <TableHead>Driver</TableHead>
+              <TableHead className="text-right">Litres</TableHead>
+              <TableHead className="text-right">Rate</TableHead>
+              <TableHead className="text-right">Total</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {moneyRows.map((m) => (
+              <TableRow key={m.id} className="bg-muted/40">
+                <TableCell>{ddmmyyyy(m.entry_date)}</TableCell>
+                <TableCell colSpan={4} className="font-medium">
+                  {m.kind === "bf" ? "Balance brought forward" : "Deposit"}
+                  {m.notes ? ` — ${m.notes}` : ""}
+                </TableCell>
+                <TableCell className="text-right font-medium">{money(Number(m.amount))}</TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Correct"
+                      onClick={() =>
+                        setMny({
+                          id: m.id,
+                          entry_date: m.entry_date,
+                          kind: m.kind,
+                          amount: String(m.amount),
+                          reference: m.reference ?? "",
+                          notes: m.notes ?? "",
+                        })
+                      }
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  )}
+                  {canDelete && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Remove"
+                      onClick={() => confirm("Remove this entry?") && removeMoney.mutate(m.id)}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+            {fills.map((e) => (
+              <TableRow key={e.id}>
+                <TableCell>{ddmmyyyy(e.expense_date)}</TableCell>
+                <TableCell>{forOf(e)}</TableCell>
+                <TableCell>{e.driver_name ?? "—"}</TableCell>
+                <TableCell className="text-right">
+                  {e.quantity ? num(Number(e.quantity)) : "—"}
+                </TableCell>
+                <TableCell className="text-right">
+                  {e.unit_price ? num(Number(e.unit_price)) : "—"}
+                </TableCell>
+                <TableCell className="text-right">{money(Number(e.amount))}</TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {e.approval_status === "approved" ? (
+                    <Badge variant="secondary">Approved</Badge>
+                  ) : (
+                    <>
+                      {canEdit && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Correct"
+                          onClick={() =>
+                            setFill({
+                              id: e.id,
+                              expense_date: e.expense_date,
+                              vehicle_id: e.vehicle_id ?? "",
+                              asset_name: e.asset_name ?? "",
+                              driver_name: e.driver_name ?? "",
+                              quantity: Number(e.quantity ?? 0),
+                              unit_price: Number(e.unit_price ?? 0),
+                              amount: Number(e.amount),
+                              description: e.description === "PETROL" ? "" : (e.description ?? ""),
+                            })
+                          }
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {canDelete && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Remove"
+                          onClick={() => confirm("Remove this fill?") && removeFill.mutate(e.id)}
+                        >
+                          <Trash2 className="h-4 w-4 text-destructive" />
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+            {moneyRows.length + fills.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">
+                  {ledger.isLoading ? "Loading…" : "No petrol deposit or fill this month."}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </CardContent>
+
+      <Dialog open={!!fill} onOpenChange={(o) => !o && setFill(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{fill?.id ? "Correct petrol fill" : "Log petrol fill"}</DialogTitle>
+          </DialogHeader>
+          {fill && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Label>Date</Label>
+                <Input
+                  type="date"
+                  max={localDay()}
+                  value={fill.expense_date}
+                  onChange={(e) => setFill({ ...fill, expense_date: e.target.value })}
+                />
+              </div>
+              <ForPicker
+                vehicles={vehicles}
+                vehicleId={fill.vehicle_id}
+                asset={fill.asset_name}
+                onChange={(vehicle_id, asset_name) =>
+                  setFill({
+                    ...fill,
+                    vehicle_id,
+                    asset_name,
+                    driver_name: fill.driver_name || driverOf(vehicle_id),
+                  })
+                }
+              />
+              <div className="space-y-1">
+                <Label>Driver</Label>
+                <Input
+                  value={fill.driver_name}
+                  onChange={(e) => setFill({ ...fill, driver_name: e.target.value })}
+                />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label>Litres</Label>
+                  <MoneyInput
+                    value={fill.quantity}
+                    onChange={(v) => setFill({ ...fill, quantity: v })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Rate (₦)</Label>
+                  <MoneyInput
+                    value={fill.unit_price}
+                    onChange={(v) => setFill({ ...fill, unit_price: v })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Total (₦)</Label>
+                  <MoneyInput
+                    value={fill.amount}
+                    onChange={(v) => setFill({ ...fill, amount: v })}
+                    placeholder={num(fill.quantity * fill.unit_price)}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label>Purpose (optional)</Label>
+                <Input
+                  value={fill.description}
+                  onChange={(e) => setFill({ ...fill, description: e.target.value })}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The fill comes off the petrol deposit balance ({money(balance)} now).
+              </p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setFill(null)}>
+              Cancel
+            </Button>
+            <Button disabled={saveFill.isPending} onClick={() => fill && saveFill.mutate(fill)}>
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!mny} onOpenChange={(o) => !o && setMny(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{mny?.id ? "Correct" : "Record"} petrol deposit</DialogTitle>
+          </DialogHeader>
+          {mny && (
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label>Date</Label>
+                  <Input
+                    type="date"
+                    max={localDay()}
+                    value={mny.entry_date}
+                    onChange={(e) => setMny({ ...mny, entry_date: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Type</Label>
+                  <Select
+                    value={mny.kind}
+                    onValueChange={(v) => setMny({ ...mny, kind: v as "deposit" | "bf" })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="deposit">Deposit paid to the station</SelectItem>
+                      <SelectItem value="bf">Balance brought forward</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label>Amount (₦){mny.kind === "bf" ? " — may be below 0" : ""}</Label>
+                <Input
+                  type="number"
+                  value={mny.amount}
+                  onChange={(e) => setMny({ ...mny, amount: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Notes</Label>
+                <Input
+                  value={mny.notes}
+                  onChange={(e) => setMny({ ...mny, notes: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMny(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={saveMoney.isPending || !mny?.amount}
+              onClick={() => mny && saveMoney.mutate(mny)}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
 // ============================================================ Bills & Repairs
 type EntryKind = "purchase" | "repair" | "electricity";
 const ENTRY_LABEL: Record<EntryKind, string> = {
@@ -748,6 +1158,7 @@ const ENTRY_LABEL: Record<EntryKind, string> = {
 const emptyEntry = (kind: EntryKind) => ({
   id: "",
   kind,
+  area: (kind === "electricity" ? "power" : kind === "repair" ? "vehicles" : "general") as string,
   expense_date: localDay(),
   description: "",
   amount: 0,
@@ -799,6 +1210,7 @@ export function BillsRepairsTab({
           amount,
           vehicle_id: f.vehicle_id || null,
           asset_name: f.asset_name,
+          area: f.kind === "electricity" ? "power" : f.area,
           approved_by: f.approved_by,
           paid_by: f.paid_by,
           payment_method: f.payment_method,
@@ -862,6 +1274,7 @@ export function BillsRepairsTab({
                 <TableHead>Date</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Description</TableHead>
+                <TableHead>Section</TableHead>
                 <TableHead>Vehicle / for</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead>Approved by</TableHead>
@@ -875,6 +1288,7 @@ export function BillsRepairsTab({
                   <TableCell>{ddmmyyyy(e.expense_date)}</TableCell>
                   <TableCell>{ENTRY_LABEL[e.line_kind as EntryKind]}</TableCell>
                   <TableCell className="max-w-72">{e.description}</TableCell>
+                  <TableCell className="whitespace-nowrap">{AREA_LABEL[areaOf(e)]}</TableCell>
                   <TableCell>{e.vehicles?.plate_number ?? e.asset_name ?? "—"}</TableCell>
                   <TableCell className="text-right">{money(Number(e.amount))}</TableCell>
                   <TableCell>{e.approved_by_text ?? "—"}</TableCell>
@@ -894,6 +1308,7 @@ export function BillsRepairsTab({
                               setForm({
                                 ...emptyEntry(e.line_kind as EntryKind),
                                 id: e.id,
+                                area: areaOf(e),
                                 expense_date: e.expense_date,
                                 description: e.description ?? "",
                                 amount: Number(e.amount),
@@ -930,13 +1345,13 @@ export function BillsRepairsTab({
               ))}
               {rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
+                  <TableCell colSpan={9} className="py-6 text-center text-muted-foreground">
                     {entries.isLoading ? "Loading…" : "Nothing recorded this month."}
                   </TableCell>
                 </TableRow>
               ) : (
                 <TableRow>
-                  <TableCell colSpan={4} className="font-semibold">
+                  <TableCell colSpan={5} className="font-semibold">
                     TOTAL
                   </TableCell>
                   <TableCell className="text-right font-semibold">{money(total)}</TableCell>
@@ -998,6 +1413,21 @@ export function BillsRepairsTab({
               ) : (
                 <>
                   <div className="space-y-1">
+                    <Label>Section (approved expenses on …)</Label>
+                    <Select value={form.area} onValueChange={(v) => setForm({ ...form, area: v })}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {AREAS.filter((a) => a.key !== "power").map((a) => (
+                          <SelectItem key={a.key} value={a.key}>
+                            {a.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
                     <Label>Description</Label>
                     <Input
                       value={form.description}
@@ -1052,420 +1482,4 @@ export function BillsRepairsTab({
       </Dialog>
     </div>
   );
-}
-
-// ============================================================ Monthly sheet
-type SummaryRow = {
-  for: string;
-  driver: string;
-  fuel: number;
-  oil: number;
-  repairs: number;
-  other: number;
-};
-
-function buildSheet(items: StockItem[], moves: StockMove[], entries: Entry[]) {
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const uses = entries.filter((e) => e.material_id);
-  const kindOf = (e: Entry) => byId.get(e.material_id!)?.kind;
-  const bought = moves.filter((m) => m.type === "received");
-  const isDiesel = (id: string) => /diesel/i.test(byId.get(id)?.name ?? "");
-  const isPetrol = (id: string) => /petrol|pms/i.test(byId.get(id)?.name ?? "");
-
-  // Section G: one row per vehicle / generator / other.
-  const summary = new Map<string, SummaryRow>();
-  const row = (key: string, driver: string | null) => {
-    let r = summary.get(key);
-    if (!r) summary.set(key, (r = { for: key, driver: "", fuel: 0, oil: 0, repairs: 0, other: 0 }));
-    if (driver && !r.driver) r.driver = driver;
-    return r;
-  };
-  for (const e of entries) {
-    const amt = Number(e.amount);
-    const tied = e.vehicles?.plate_number ?? e.asset_name;
-    if (e.material_id) {
-      const r = row(tied ?? "—", e.driver_name);
-      if (kindOf(e) === "fuel") r.fuel += amt;
-      else if (kindOf(e) === "oil") r.oil += amt;
-      else r.other += amt;
-    } else if (e.line_kind === "electricity") row("ELECTRICITY (AEDC)", null).other += amt;
-    else if (tied) {
-      const r = row(tied, e.driver_name);
-      if (e.line_kind === "fuel") r.fuel += amt;
-      else r.repairs += amt;
-    } else row("FACTORY EXP", null).other += amt;
-  }
-
-  return {
-    dieselBought: bought.filter((m) => isDiesel(m.material_id)),
-    petrolBought: bought.filter((m) => isPetrol(m.material_id)),
-    dieselUses: uses.filter((e) => isDiesel(e.material_id!)),
-    petrolUses: uses.filter((e) => isPetrol(e.material_id!)),
-    otherFuelUses: uses.filter(
-      (e) => kindOf(e) === "fuel" && !isDiesel(e.material_id!) && !isPetrol(e.material_id!),
-    ),
-    oilUses: uses.filter((e) => kindOf(e) === "oil"),
-    solventUses: uses.filter((e) => kindOf(e) === "solvent"),
-    fuelItems: items.filter((i) => i.kind === "fuel"),
-    oilItems: items.filter((i) => i.kind === "oil"),
-    solventItems: items.filter((i) => i.kind === "solvent"),
-    electricity: entries.filter((e) => e.line_kind === "electricity"),
-    purchases: entries.filter((e) => e.line_kind === "purchase"),
-    repairs: entries.filter((e) => e.line_kind === "repair"),
-    others: entries.filter(
-      (e) => !e.material_id && !["purchase", "repair", "electricity"].includes(e.line_kind ?? ""),
-    ),
-    summary: [...summary.values()].sort((a, b) => a.for.localeCompare(b.for)),
-    byId,
-  };
-}
-
-const usedIn = (item: StockItem, moves: StockMove[]) => {
-  let qin = 0;
-  let out = 0;
-  for (const m of moves.filter((x) => x.material_id === item.id)) {
-    const d =
-      m.before != null && m.after != null
-        ? Number(m.after) - Number(m.before)
-        : m.type === "received" || m.type === "opening_balance"
-          ? Number(m.quantity)
-          : -Number(m.quantity);
-    if (d >= 0) qin += d;
-    else out += -d;
-  }
-  return { qin, out };
-};
-
-export function MonthlySheetTab({ factoryId }: { factoryId: string | null | undefined }) {
-  const [month, setMonth] = useState(localDay().slice(0, 7));
-  const { from, to } = monthRange(month);
-  const sheet = useStockSheet(factoryId, from, to);
-  const entries = useMonthEntries(factoryId, from, to);
-  const settings = useFactorySettings(factoryId ?? undefined);
-  const me = useCurrentUserName();
-  const s = useMemo(
-    () => buildSheet(sheet.data?.items ?? [], sheet.data?.moves ?? [], entries.data ?? []),
-    [sheet.data, entries.data],
-  );
-  const moves = sheet.data?.moves ?? [];
-  const grand = s.summary.reduce((t, r) => t + r.fuel + r.oil + r.repairs + r.other, 0);
-
-  const print = () =>
-    printMaintenanceSheet({
-      company: settings.data,
-      month: monthLabel(month),
-      printedBy: me.data,
-      s,
-      moves,
-    });
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <MonthPicker value={month} onChange={setMonth} />
-        <Button onClick={print} disabled={sheet.isLoading || entries.isLoading}>
-          <Printer className="mr-2 h-4 w-4" /> Print the month's sheet
-        </Button>
-      </div>
-
-      <Card className="rounded-2xl">
-        <CardHeader>
-          <CardTitle className="text-base">Store closing — {monthLabel(month)}</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Item</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead className="text-right">Opening</TableHead>
-                <TableHead className="text-right">New stock</TableHead>
-                <TableHead className="text-right">Used</TableHead>
-                <TableHead className="text-right">Closing</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(sheet.data?.items ?? []).map((i) => {
-                const u = usedIn(i, moves);
-                return (
-                  <TableRow key={i.id}>
-                    <TableCell>{i.name}</TableCell>
-                    <TableCell>{KIND_LABEL[i.kind]}</TableCell>
-                    <TableCell className="text-right">{num(i.opening)}</TableCell>
-                    <TableCell className="text-right">{num(u.qin)}</TableCell>
-                    <TableCell className="text-right">{num(u.out)}</TableCell>
-                    <TableCell className="text-right font-semibold">
-                      {num(i.closing)} {i.unit}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-
-      <Card className="rounded-2xl">
-        <CardHeader>
-          <CardTitle className="text-base">Summarised maintenance — {monthLabel(month)}</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>S/N</TableHead>
-                <TableHead>Vehicle / for</TableHead>
-                <TableHead>Driver</TableHead>
-                <TableHead className="text-right">Fueling</TableHead>
-                <TableHead className="text-right">Engine oil</TableHead>
-                <TableHead className="text-right">Repairs</TableHead>
-                <TableHead className="text-right">Other</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {s.summary.map((r, i) => (
-                <TableRow key={r.for}>
-                  <TableCell>{i + 1}</TableCell>
-                  <TableCell>{r.for}</TableCell>
-                  <TableCell>{r.driver || "—"}</TableCell>
-                  <TableCell className="text-right">{num(r.fuel)}</TableCell>
-                  <TableCell className="text-right">{num(r.oil)}</TableCell>
-                  <TableCell className="text-right">{num(r.repairs)}</TableCell>
-                  <TableCell className="text-right">{num(r.other)}</TableCell>
-                  <TableCell className="text-right font-semibold">
-                    {num(r.fuel + r.oil + r.repairs + r.other)}
-                  </TableCell>
-                </TableRow>
-              ))}
-              {s.summary.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
-                    Nothing recorded this month.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={7} className="font-semibold">
-                    TOTAL
-                  </TableCell>
-                  <TableCell className="text-right font-semibold">{money(grand)}</TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------ the printed sheet
-async function printMaintenanceSheet(opts: {
-  company: CompanyLike;
-  month: string;
-  printedBy?: string | null;
-  s: ReturnType<typeof buildSheet>;
-  moves: StockMove[];
-}) {
-  const { s, moves } = opts;
-  const doc = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
-  const H = doc.internal.pageSize.getHeight();
-  const n = (v: number) => v.toLocaleString("en-US", { maximumFractionDigits: 2 });
-  let y = await drawLetterhead(doc, opts.company, `Maintenance report for ${opts.month}`);
-  const lastY = () =>
-    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
-  const section = (
-    title: string,
-    head: string[],
-    body: (string | number)[][],
-    foot?: (string | number)[],
-  ) => {
-    if (y > H - 120) {
-      doc.addPage();
-      y = 50;
-    }
-    y = letterheadSection(doc, title, y + 8);
-    autoTable(doc, {
-      ...letterheadTable(8.5),
-      startY: y + 4,
-      head: [head],
-      body: body.length
-        ? body.map((r) => r.map(String))
-        : [[{ content: "Nothing this month", colSpan: head.length }] as never],
-      foot: foot ? [foot.map(String)] : undefined,
-      showFoot: "lastPage",
-    });
-    y = lastY() + 10;
-  };
-  const sum = (xs: Entry[]) => xs.reduce((t, e) => t + Number(e.amount), 0);
-  const name = (id: string) => s.byId.get(id)?.name ?? "";
-  const boughtRows = (ms: StockMove[]) =>
-    ms.map((m) => [
-      ddmmyyyy(dayOf(m.at)),
-      name(m.material_id),
-      n(Number(m.quantity)),
-      n(Number(m.unit_cost ?? 0)),
-      n(Number(m.quantity) * Number(m.unit_cost ?? 0)),
-      m.reason?.replace(/^Bought \(Maintenance\)\s*/, "") ?? "",
-    ]);
-  const consumptionRows = (es: Entry[]) =>
-    es.map((e) => [
-      ddmmyyyy(e.expense_date),
-      forOf(e),
-      e.driver_name ?? "",
-      n(Number(e.quantity ?? 0)),
-      e.unit_price ? n(Number(e.unit_price)) : "",
-      n(Number(e.amount)),
-      e.description ?? "",
-    ]);
-  const consumptionHead = [
-    "Date",
-    "Vehicle / gen",
-    "Driver / officer",
-    "Qty",
-    "Rate",
-    "Total",
-    "Purpose",
-  ];
-  const consumptionFoot = (es: Entry[]) => [
-    "TOTAL",
-    "",
-    "",
-    n(es.reduce((t, e) => t + Number(e.quantity ?? 0), 0)),
-    "",
-    n(sum(es)),
-    "",
-  ];
-  const closing = (its: StockItem[]) =>
-    its.map((i) => {
-      const u = usedIn(i, moves);
-      return [
-        i.name,
-        n(i.opening),
-        n(u.qin),
-        n(i.opening + u.qin),
-        n(u.out),
-        `${n(i.closing)} ${i.unit ?? ""}`,
-      ];
-    });
-  const closeHead = ["Item", "Opening", "New stock", "Total stock", "Used", "Closing"];
-  const buyHead = ["Date", "Item", "Qty", "Price per unit", "Total", "Supplier / receipt"];
-
-  section("SECTION A NO I — DIESEL PURCHASE", buyHead, boughtRows(s.dieselBought));
-  section(
-    "SECTION A NO II — DIESEL CONSUMPTION",
-    consumptionHead,
-    consumptionRows(s.dieselUses),
-    consumptionFoot(s.dieselUses),
-  );
-  section("SECTION B NO I — PETROL PURCHASE", buyHead, boughtRows(s.petrolBought));
-  section(
-    "SECTION B NO II — PETROL CONSUMPTION",
-    consumptionHead,
-    consumptionRows(s.petrolUses),
-    consumptionFoot(s.petrolUses),
-  );
-  if (s.otherFuelUses.length)
-    section(
-      "OTHER FUEL CONSUMPTION",
-      consumptionHead,
-      consumptionRows(s.otherFuelUses),
-      consumptionFoot(s.otherFuelUses),
-    );
-  section("SECTION A NO IV / B NO III — FUEL CLOSING STOCK", closeHead, closing(s.fuelItems));
-  section(
-    "SECTION C — ENGINE OIL CONSUMPTION",
-    consumptionHead,
-    consumptionRows(s.oilUses),
-    consumptionFoot(s.oilUses),
-  );
-  section("SECTION C NO IV — ENGINE OIL CLOSING STOCK", closeHead, closing(s.oilItems));
-  section(
-    "SECTION D — ELECTRICITY",
-    ["Date", "Consumption", "Current bill", "VAT", "Arrears", "Amount due", "Rate"],
-    s.electricity.map((e) => {
-      const d = (e.details ?? {}) as Record<string, number>;
-      return [
-        ddmmyyyy(e.expense_date),
-        n(Number(d.consumption ?? 0)),
-        n(Number(d.current_bill ?? 0)),
-        n(Number(d.vat ?? 0)),
-        n(Number(d.arrears ?? 0)),
-        n(Number(e.amount)),
-        n(Number(d.rate ?? 0)),
-      ];
-    }),
-  );
-  const listHead = ["Date", "Description", "Vehicle / for", "Amount", "Approved by", "Paid by"];
-  const listRows = (es: Entry[]) =>
-    es.map((e) => [
-      ddmmyyyy(e.expense_date),
-      (e.description ?? "").toUpperCase(),
-      e.vehicles?.plate_number ?? e.asset_name ?? "",
-      n(Number(e.amount)),
-      e.approved_by_text ?? "",
-      e.paid_by_text ?? "",
-    ]);
-  const listFoot = (es: Entry[]) => ["TOTAL", "", "", n(sum(es)), "", ""];
-  section(
-    "SECTION E NO I — APPROVED PURCHASES",
-    listHead,
-    listRows(s.purchases),
-    listFoot(s.purchases),
-  );
-  section(
-    "SECTION E NO II — APPROVED REPAIRS AND SERVICES",
-    listHead,
-    listRows(s.repairs),
-    listFoot(s.repairs),
-  );
-  if (s.others.length)
-    section(
-      "OTHER EXPENSES",
-      ["Date", "Head", "Description", "Vehicle / for", "Amount"],
-      s.others.map((e) => [
-        ddmmyyyy(e.expense_date),
-        e.category,
-        e.description ?? "",
-        e.vehicles?.plate_number ?? e.asset_name ?? "",
-        n(Number(e.amount)),
-      ]),
-      ["TOTAL", "", "", "", n(sum(s.others))],
-    );
-  section(
-    "SECTION F — SOLVENT ON ROTWELL AND BIZACODE CODING MACHINES",
-    ["Solvent", "Opening qty", "New stock", "Qty used", "Closing stock"],
-    s.solventItems.map((i) => {
-      const u = usedIn(i, moves);
-      return [i.name, n(i.opening), n(u.qin), n(u.out), n(i.closing)];
-    }),
-  );
-  const g = s.summary;
-  section(
-    "SECTION G — SUMMARISED MAINTENANCE REPORT",
-    ["S/N", "Plate no / for", "Driver", "Fueling", "Engine oil", "Repairs", "Other", "Total"],
-    g.map((r, i) => [
-      i + 1,
-      r.for,
-      r.driver,
-      n(r.fuel),
-      n(r.oil),
-      n(r.repairs),
-      n(r.other),
-      n(r.fuel + r.oil + r.repairs + r.other),
-    ]),
-    [
-      "",
-      "TOTAL",
-      "",
-      n(g.reduce((t, r) => t + r.fuel, 0)),
-      n(g.reduce((t, r) => t + r.oil, 0)),
-      n(g.reduce((t, r) => t + r.repairs, 0)),
-      n(g.reduce((t, r) => t + r.other, 0)),
-      n(g.reduce((t, r) => t + r.fuel + r.oil + r.repairs + r.other, 0)),
-    ],
-  );
-  letterheadPrintedBy(doc, opts.printedBy);
-  finishPdf(doc, `maintenance-report-${opts.month}`, "print");
 }

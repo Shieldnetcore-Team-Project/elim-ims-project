@@ -54,6 +54,7 @@ import {
   ClipboardList,
   Wallet,
   Fuel,
+  Printer,
 } from "lucide-react";
 import { requestDelete } from "@/lib/request-delete";
 import { num } from "@/lib/format";
@@ -61,7 +62,9 @@ import { PartsInventoryTab } from "@/components/maintenance/parts-inventory";
 import { MaintenanceLogTab } from "@/components/maintenance/maintenance-log";
 import { MaintenanceExpensesTab } from "@/components/maintenance/expenses";
 import { VehicleExpensesTab } from "@/components/maintenance/vehicle-expenses";
-import { BillsRepairsTab, FuelOilTab, MonthlySheetTab } from "@/components/maintenance/fuel-sheet";
+import { BillsRepairsTab, FuelOilTab } from "@/components/maintenance/fuel-sheet";
+import { ReportsTab } from "@/components/maintenance/reports-tab";
+import { VehicleProfileDialog } from "@/components/maintenance/vehicle-profile";
 import { useActiveFactoryCode } from "@/lib/factory-store";
 import {
   PrintRequisitionButton,
@@ -184,6 +187,11 @@ type VehicleRow = {
   registration_expiry_date: string | null;
   insurance_expiry_date: string | null;
   status: string;
+  // Lugbe Vehicle/Drivers (20261206140000)
+  vehicle_name?: string | null;
+  driver_name?: string | null;
+  marketer_name?: string | null;
+  remarks?: string | null;
 };
 
 const emptyVehicleForm = {
@@ -199,6 +207,10 @@ const emptyVehicleForm = {
   registration_expiry_date: "",
   insurance_expiry_date: "",
   status: "active",
+  vehicle_name: "",
+  driver_name: "",
+  marketer_name: "",
+  remarks: "",
 };
 
 const emptyRequestForm = {
@@ -273,6 +285,7 @@ function MaintenancePage() {
   const [editingVehicle, setEditingVehicle] = useState<VehicleRow | null>(null);
   const [deleteVehicleTarget, setDeleteVehicleTarget] = useState<VehicleRow | null>(null);
   const [vForm, setVForm] = useState(emptyVehicleForm);
+  const [profileVehicle, setProfileVehicle] = useState<VehicleRow | null>(null);
 
   const { data: me } = useQuery({
     queryKey: ["auth-user-id"],
@@ -318,7 +331,7 @@ function MaintenancePage() {
         .eq("factory_id", factoryId!)
         .order("plate_number");
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []) as VehicleRow[];
     },
   });
 
@@ -498,13 +511,22 @@ function MaintenancePage() {
     registration_expiry_date: vForm.registration_expiry_date || null,
     insurance_expiry_date: vForm.insurance_expiry_date || null,
     status: vForm.status,
+    // Driver profile fields exist for Lugbe's Vehicle/Drivers only.
+    ...(isLugbe
+      ? {
+          vehicle_name: vForm.vehicle_name.trim() || null,
+          driver_name: vForm.driver_name.trim().toUpperCase() || null,
+          marketer_name: vForm.marketer_name.trim().toUpperCase() || null,
+          remarks: vForm.remarks.trim() || null,
+        }
+      : {}),
   });
 
   const addVehicle = useMutation({
     mutationFn: async () => {
       const { error } = await supabase
         .from("vehicles")
-        .insert({ factory_id: factoryId!, ...vehiclePayload() });
+        .insert({ factory_id: factoryId!, ...vehiclePayload() } as never);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -522,7 +544,7 @@ function MaintenancePage() {
       if (!editingVehicle) throw new Error("No vehicle selected");
       const { error } = await supabase
         .from("vehicles")
-        .update(vehiclePayload())
+        .update(vehiclePayload() as never)
         .eq("id", editingVehicle.id);
       if (error) throw error;
     },
@@ -637,7 +659,7 @@ function MaintenancePage() {
             )}
           </TabsTrigger>
           <TabsTrigger value="vehicles">
-            <Truck className="mr-1.5 h-4 w-4" /> Vehicles
+            <Truck className="mr-1.5 h-4 w-4" /> {isLugbe ? "Vehicle/Drivers" : "Vehicles"}
           </TabsTrigger>
           <TabsTrigger value="expenses">
             <Wallet className="mr-1.5 h-4 w-4" /> Expenses
@@ -653,8 +675,8 @@ function MaintenancePage() {
               <TabsTrigger value="bills-repairs">
                 <Wrench className="mr-1.5 h-4 w-4" /> Bills & Repairs
               </TabsTrigger>
-              <TabsTrigger value="monthly-sheet">
-                <ClipboardList className="mr-1.5 h-4 w-4" /> Monthly Sheet
+              <TabsTrigger value="reports">
+                <Printer className="mr-1.5 h-4 w-4" /> Reports
               </TabsTrigger>
             </>
           )}
@@ -820,8 +842,8 @@ function MaintenancePage() {
                 canDelete={canDelete("logistics")}
               />
             </TabsContent>
-            <TabsContent value="monthly-sheet" className="pt-4">
-              <MonthlySheetTab factoryId={factoryId} />
+            <TabsContent value="reports" className="pt-4">
+              <ReportsTab factoryId={factoryId} vehicles={vehicles.data ?? []} />
             </TabsContent>
           </>
         )}
@@ -842,12 +864,20 @@ function MaintenancePage() {
                   <TableRow>
                     <TableHead>ID</TableHead>
                     <TableHead>Plate</TableHead>
+                    {isLugbe && (
+                      <>
+                        <TableHead>Vehicle</TableHead>
+                        <TableHead>Driver</TableHead>
+                        <TableHead>Marketer</TableHead>
+                        <TableHead>Remarks</TableHead>
+                      </>
+                    )}
                     <TableHead>Brand / Model</TableHead>
                     <TableHead>Type</TableHead>
                     <TableHead>Year</TableHead>
                     <TableHead>Capacity</TableHead>
                     <TableHead>Status</TableHead>
-                    {write && <TableHead></TableHead>}
+                    {(write || isLugbe) && <TableHead></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -859,6 +889,14 @@ function MaintenancePage() {
                           <RefId id={v.id} />
                         </TableCell>
                         <TableCell className="font-medium">{v.plate_number}</TableCell>
+                        {isLugbe && (
+                          <>
+                            <TableCell>{v.vehicle_name || "—"}</TableCell>
+                            <TableCell>{v.driver_name || "—"}</TableCell>
+                            <TableCell>{v.marketer_name || "—"}</TableCell>
+                            <TableCell>{v.remarks || "—"}</TableCell>
+                          </>
+                        )}
                         <TableCell>{[v.brand, v.model].filter(Boolean).join(" ") || "—"}</TableCell>
                         <TableCell className="capitalize">{v.vehicle_type ?? "—"}</TableCell>
                         <TableCell>{v.year ?? "—"}</TableCell>
@@ -868,42 +906,59 @@ function MaintenancePage() {
                             {v.status}
                           </Badge>
                         </TableCell>
-                        {write && (
+                        {(write || isLugbe) && (
                           <TableCell>
                             <div className="flex justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title="Edit"
-                                onClick={() => {
-                                  setEditingVehicle(v);
-                                  setVForm({
-                                    plate_number: v.plate_number,
-                                    brand: v.brand ?? "",
-                                    model: v.model ?? "",
-                                    vehicle_type: v.vehicle_type ?? "",
-                                    year: v.year != null ? String(v.year) : "",
-                                    color: v.color ?? "",
-                                    capacity: v.capacity ?? "",
-                                    chassis_number: v.chassis_number ?? "",
-                                    engine_number: v.engine_number ?? "",
-                                    registration_expiry_date: v.registration_expiry_date ?? "",
-                                    insurance_expiry_date: v.insurance_expiry_date ?? "",
-                                    status: v.status,
-                                  });
-                                  setVehicleOpen(true);
-                                }}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title="Remove"
-                                onClick={() => setDeleteVehicleTarget(v)}
-                              >
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
+                              {isLugbe && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setProfileVehicle(v)}
+                                >
+                                  Profile
+                                </Button>
+                              )}
+                              {write && (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    title="Edit"
+                                    onClick={() => {
+                                      setEditingVehicle(v);
+                                      setVForm({
+                                        plate_number: v.plate_number,
+                                        brand: v.brand ?? "",
+                                        model: v.model ?? "",
+                                        vehicle_type: v.vehicle_type ?? "",
+                                        year: v.year != null ? String(v.year) : "",
+                                        color: v.color ?? "",
+                                        capacity: v.capacity ?? "",
+                                        chassis_number: v.chassis_number ?? "",
+                                        engine_number: v.engine_number ?? "",
+                                        registration_expiry_date: v.registration_expiry_date ?? "",
+                                        insurance_expiry_date: v.insurance_expiry_date ?? "",
+                                        status: v.status,
+                                        vehicle_name: v.vehicle_name ?? "",
+                                        driver_name: v.driver_name ?? "",
+                                        marketer_name: v.marketer_name ?? "",
+                                        remarks: v.remarks ?? "",
+                                      });
+                                      setVehicleOpen(true);
+                                    }}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    title="Remove"
+                                    onClick={() => setDeleteVehicleTarget(v)}
+                                  >
+                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                </>
+                              )}
                             </div>
                           </TableCell>
                         )}
@@ -912,7 +967,7 @@ function MaintenancePage() {
                   {(vehicles.data?.length ?? 0) === 0 && (
                     <TableRow>
                       <TableCell
-                        colSpan={write ? 8 : 7}
+                        colSpan={(write || isLugbe ? 8 : 7) + (isLugbe ? 4 : 0)}
                         className="text-center text-muted-foreground py-8"
                       >
                         No vehicles on file.
@@ -923,6 +978,14 @@ function MaintenancePage() {
               </Table>
             </CardContent>
           </Card>
+          {isLugbe && (
+            <VehicleProfileDialog
+              factoryId={factoryId}
+              vehicle={profileVehicle}
+              vehicles={vehicles.data ?? []}
+              onClose={() => setProfileVehicle(null)}
+            />
+          )}
         </TabsContent>
       </Tabs>
 
@@ -1421,6 +1484,40 @@ function MaintenancePage() {
             <DialogTitle>{editingVehicle ? "Edit Vehicle" : "Add Vehicle"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            {isLugbe && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label>Vehicle name</Label>
+                  <Input
+                    placeholder="e.g. BUS, DYNA, COROLLA"
+                    value={vForm.vehicle_name}
+                    onChange={(e) => setVForm({ ...vForm, vehicle_name: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Driver</Label>
+                  <Input
+                    value={vForm.driver_name}
+                    onChange={(e) => setVForm({ ...vForm, driver_name: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Marketer / assistant</Label>
+                  <Input
+                    value={vForm.marketer_name}
+                    onChange={(e) => setVForm({ ...vForm, marketer_name: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Remarks</Label>
+                  <Input
+                    placeholder="e.g. ON REPAIR, BUCKET WORK"
+                    value={vForm.remarks}
+                    onChange={(e) => setVForm({ ...vForm, remarks: e.target.value })}
+                  />
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>Plate number</Label>
