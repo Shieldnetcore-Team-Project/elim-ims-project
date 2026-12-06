@@ -37,7 +37,7 @@ BEGIN
         {"description":"Air cylinder sensor","opening":0,"new_stock":0,"total_stock":0,"qty_out":0,"closing":0}]'::jsonb)
    WHERE result LIKE 'loaded%';
   PERFORM pg_temp.check(n = 3, 'three loaded');
-  PERFORM pg_temp.check((SELECT quantity_on_hand FROM maintenance_parts WHERE name = 'VERTICAL RUBBER') = 84, 'stock = closing');
+  PERFORM pg_temp.check((SELECT quantity_on_hand FROM maintenance_parts WHERE name = 'VERTICAL RUBBER' AND factory_id = 'fa000000-0000-0000-0000-0000000000b1') = 84, 'stock = closing');
 
   SELECT * INTO r FROM public.maintenance_parts_sheet('fa000000-0000-0000-0000-0000000000b1', '2026-11-01', '2026-11-30')
    WHERE name = 'VERTICAL RUBBER';
@@ -51,5 +51,5 @@ BEGIN
       '[{"description":"VERTICAL  RUBBER","opening":86,"new_stock":0,"total_stock":86,"qty_out":2,"closing":84}]'::jsonb)
    WHERE result LIKE 'NOT loaded: already%';
   PERFORM pg_temp.check(n = 1, 'second run skipped');
-  PERFORM pg_temp.check((SELECT quantity_on_hand FROM maintenance_parts WHERE name = 'VERTICAL RUBBER') = 84, 'not doubled');
+  PERFORM pg_temp.check((SELECT quantity_on_hand FROM maintenance_parts WHERE name = 'VERTICAL RUBBER' AND factory_id = 'fa000000-0000-0000-0000-0000000000b1') = 84, 'not doubled');
 END $$;

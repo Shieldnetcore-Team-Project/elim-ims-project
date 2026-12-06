@@ -56,6 +56,7 @@ import {
   type PartRow,
 } from "./shared";
 import { todayLagos } from "@/lib/dates";
+import { PartsSheetTable } from "./parts-sheet";
 
 type StockType = "received" | "purchased" | "issued" | "returned" | "adjustment";
 
@@ -91,10 +92,13 @@ export function PartsInventoryTab({
   factoryId,
   write,
   canAdjust,
+  sheetView = false,
 }: {
   factoryId: string | null | undefined;
   write: boolean;
   canAdjust: boolean;
+  /** Lugbe: the spare parts sheet columns (S/N … Closing stock) by day or month */
+  sheetView?: boolean;
 }) {
   const qc = useQueryClient();
   const [q, setQ] = useSearchQuery();
@@ -231,6 +235,69 @@ export function PartsInventoryTab({
     adjustment: "Adjust stock count",
   };
 
+  const renderActions = (p: PartRow) => (
+    <div className="flex justify-end gap-1">
+      {write && (
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Receive / buy"
+            onClick={() => openStock(p, "purchased")}
+          >
+            <ArrowDownToLine className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Issue / use"
+            disabled={Number(p.quantity_on_hand) - (pendingOut.get(p.id) ?? 0) <= 0}
+            onClick={() => openStock(p, "issued")}
+          >
+            <ArrowUpFromLine className="h-4 w-4" />
+          </Button>
+        </>
+      )}
+      {canAdjust && (
+        <Button
+          variant="ghost"
+          size="icon"
+          title="Adjust count"
+          onClick={() => openStock(p, "adjustment")}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </Button>
+      )}
+      <Button variant="ghost" size="icon" title="Stock history" onClick={() => setHistoryPart(p)}>
+        <History className="h-4 w-4" />
+      </Button>
+      {canAdjust && (
+        <Button
+          variant="ghost"
+          size="icon"
+          title="Edit"
+          onClick={() => {
+            setEditingPart(p);
+            setPartForm({
+              name: p.name,
+              part_number: p.part_number ?? "",
+              category: p.category,
+              unit: p.unit,
+              location: p.location ?? "",
+              reorder_level: String(Number(p.reorder_level)),
+              opening_quantity: "",
+              unit_cost: "",
+              notes: p.notes ?? "",
+            });
+            setPartOpen(true);
+          }}
+        >
+          <Pencil className="h-4 w-4" />
+        </Button>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -277,142 +344,88 @@ export function PartsInventoryTab({
         )}
       </div>
 
-      <Card className="rounded-2xl">
-        <CardContent className="overflow-x-auto pt-6">
-          <SearchBox value={q} onChange={setQ} className="mb-3" />
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Part / item</TableHead>
-                <TableHead>Part #</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead className="text-right">On hand</TableHead>
-                <TableHead className="text-right">Reorder at</TableHead>
-                <TableHead className="text-right">Last cost</TableHead>
-                <TableHead className="text-right">Stock value</TableHead>
-                <TableHead></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {visibleParts.map((p) => (
-                <TableRow key={p.id} className={p.is_active ? undefined : "opacity-60"}>
-                  <TableCell className="font-medium">
-                    {p.name}
-                    {!p.is_active && (
-                      <Badge variant="outline" className="ml-2">
-                        Inactive
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>{p.part_number ?? "—"}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {PART_CATEGORY_LABELS[p.category] ?? p.category}
-                  </TableCell>
-                  <TableCell>{p.location ?? "—"}</TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    {isLowStock(p) ? (
-                      <Badge variant="destructive">
-                        {num(Number(p.quantity_on_hand))} {p.unit}
-                      </Badge>
-                    ) : (
-                      `${num(Number(p.quantity_on_hand))} ${p.unit}`
-                    )}
-                    {pendingOut.has(p.id) && (
-                      <div className="text-xs text-muted-foreground">
-                        {num(pendingOut.get(p.id))} awaiting approval
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {Number(p.reorder_level) > 0 ? num(Number(p.reorder_level)) : "—"}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    {p.last_unit_cost != null ? money(Number(p.last_unit_cost)) : "—"}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    {money(Number(p.quantity_on_hand) * Number(p.last_unit_cost ?? 0))}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-1">
-                      {write && (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Receive / buy"
-                            onClick={() => openStock(p, "purchased")}
-                          >
-                            <ArrowDownToLine className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Issue / use"
-                            disabled={Number(p.quantity_on_hand) - (pendingOut.get(p.id) ?? 0) <= 0}
-                            onClick={() => openStock(p, "issued")}
-                          >
-                            <ArrowUpFromLine className="h-4 w-4" />
-                          </Button>
-                        </>
-                      )}
-                      {canAdjust && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Adjust count"
-                          onClick={() => openStock(p, "adjustment")}
-                        >
-                          <SlidersHorizontal className="h-4 w-4" />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Stock history"
-                        onClick={() => setHistoryPart(p)}
-                      >
-                        <History className="h-4 w-4" />
-                      </Button>
-                      {canAdjust && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Edit"
-                          onClick={() => {
-                            setEditingPart(p);
-                            setPartForm({
-                              name: p.name,
-                              part_number: p.part_number ?? "",
-                              category: p.category,
-                              unit: p.unit,
-                              location: p.location ?? "",
-                              reorder_level: String(Number(p.reorder_level)),
-                              opening_quantity: "",
-                              unit_cost: "",
-                              notes: p.notes ?? "",
-                            });
-                            setPartOpen(true);
-                          }}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {visibleParts.length === 0 && (
+      {sheetView ? (
+        <PartsSheetTable
+          factoryId={factoryId}
+          parts={visibleParts}
+          canLoad={write}
+          search={<SearchBox value={q} onChange={setQ} />}
+          pendingOut={pendingOut}
+          isLow={isLowStock}
+          renderActions={renderActions}
+        />
+      ) : (
+        <Card className="rounded-2xl">
+          <CardContent className="overflow-x-auto pt-6">
+            <SearchBox value={q} onChange={setQ} className="mb-3" />
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
-                    {parts.isError ? "Couldn't load parts." : "No parts on file."}
-                  </TableCell>
+                  <TableHead>Part / item</TableHead>
+                  <TableHead>Part #</TableHead>
+                  <TableHead>Category</TableHead>
+                  <TableHead>Location</TableHead>
+                  <TableHead className="text-right">On hand</TableHead>
+                  <TableHead className="text-right">Reorder at</TableHead>
+                  <TableHead className="text-right">Last cost</TableHead>
+                  <TableHead className="text-right">Stock value</TableHead>
+                  <TableHead></TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              </TableHeader>
+              <TableBody>
+                {visibleParts.map((p) => (
+                  <TableRow key={p.id} className={p.is_active ? undefined : "opacity-60"}>
+                    <TableCell className="font-medium">
+                      {p.name}
+                      {!p.is_active && (
+                        <Badge variant="outline" className="ml-2">
+                          Inactive
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>{p.part_number ?? "—"}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {PART_CATEGORY_LABELS[p.category] ?? p.category}
+                    </TableCell>
+                    <TableCell>{p.location ?? "—"}</TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      {isLowStock(p) ? (
+                        <Badge variant="destructive">
+                          {num(Number(p.quantity_on_hand))} {p.unit}
+                        </Badge>
+                      ) : (
+                        `${num(Number(p.quantity_on_hand))} ${p.unit}`
+                      )}
+                      {pendingOut.has(p.id) && (
+                        <div className="text-xs text-muted-foreground">
+                          {num(pendingOut.get(p.id))} awaiting approval
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {Number(p.reorder_level) > 0 ? num(Number(p.reorder_level)) : "—"}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      {p.last_unit_cost != null ? money(Number(p.last_unit_cost)) : "—"}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      {money(Number(p.quantity_on_hand) * Number(p.last_unit_cost ?? 0))}
+                    </TableCell>
+                    <TableCell>{renderActions(p)}</TableCell>
+                  </TableRow>
+                ))}
+                {visibleParts.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
+                      {parts.isError ? "Couldn't load parts." : "No parts on file."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
 
       {/* ---------- add / edit part ---------- */}
       <Dialog

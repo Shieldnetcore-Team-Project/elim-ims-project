@@ -13,7 +13,8 @@
 --    Total, Qty out (issued / count down), Received by (who the issues went
 --    to), Closing -- worked out from the parts ledger by movement date, so
 --    Opening + New = Total and Total - Out = Closing always hold, and
---    Closing is the part's stock at the end of the period.
+--    Closing is the part's stock at the end of the period. A day's Opening
+--    is the day before's Closing. With the part number (S/N), in S/N order.
 -- 2. import_maintenance_parts_sheet(factory, month, rows): loads the paper
 --    sheet. Every row must tally (Opening + New = Total, Total - Out =
 --    Closing) or nothing is loaded. For each row: the part is found by name
@@ -25,8 +26,9 @@
 -- Audit-logged. Safe to run again.
 -- ============================================================================
 
+DROP FUNCTION IF EXISTS public.maintenance_parts_sheet(uuid, date, date);
 CREATE OR REPLACE FUNCTION public.maintenance_parts_sheet(p_factory uuid, p_from date, p_to date)
-RETURNS TABLE(part_id uuid, name text, unit text, category text, opening numeric, new_stock numeric,
+RETURNS TABLE(part_id uuid, part_number text, name text, unit text, category text, is_active boolean, opening numeric, new_stock numeric,
               total_stock numeric, qty_out numeric, received_by text, closing numeric)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -56,9 +58,9 @@ BEGIN
              WHERE x.part_id = p.id AND x.movement_date BETWEEN p_from AND p_to
                AND x.quantity < 0 AND x.source IS NOT NULL) AS who
       FROM maintenance_parts p
-     WHERE p.factory_id = p_factory AND p.is_active
+     WHERE p.factory_id = p_factory
   )
-  SELECT p.id, p.name, p.unit, p.category,
+  SELECT p.id, p.part_number, p.name, p.unit, p.category, p.is_active,
          a.close_q - a.new_q + a.out_q,
          a.new_q,
          a.close_q + a.out_q,
@@ -66,7 +68,7 @@ BEGIN
          a.who,
          a.close_q
     FROM agg a JOIN maintenance_parts p ON p.id = a.id
-   ORDER BY lower(p.name);
+   ORDER BY NULLIF(regexp_replace(COALESCE(p.part_number, ''), '[^0-9]', '', 'g'), '')::int NULLS LAST, lower(p.name);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.maintenance_parts_sheet(uuid, date, date) FROM PUBLIC, anon;

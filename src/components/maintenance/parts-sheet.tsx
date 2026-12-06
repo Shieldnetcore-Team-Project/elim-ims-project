@@ -1,16 +1,19 @@
-// Maintenance › Parts Inventory: the factory's "Monthly report for spare
-// parts store" (user, 2026-12-06): S/N, Description, Opening stock, New
-// stock, Total stock, Qty out, Received by, Closing stock -- from the parts
-// ledger, so every row tallies -- and loading a month's paper sheet (rows
-// pasted from Excel), refused unless every row tallies.
+// Lugbe Maintenance › Parts Inventory in the factory's spare parts sheet
+// columns (user, 2026-12-06): S/N, Description, Opening stock, New stock,
+// Total stock, Qty out, Received by, Closing stock -- for a day or a month,
+// from the parts ledger, so every row tallies. Opening = stock at the start
+// (the day before's Closing), New stock = everything that came in, Qty out =
+// everything that went out for any reason, Total = Opening + New, Closing =
+// Total − Qty out (next day's Opening). Also loads a month's paper sheet
+// (rows pasted from Excel), refused unless every row tallies.
 // Server: supabase/migrations/20261206120000_maintenance_parts_monthly_sheet.sql.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FileUp } from "lucide-react";
 import { num } from "@/lib/format";
 import { localDay } from "@/lib/production-shift";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,21 +28,29 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { SearchBox } from "@/components/shared/search-box";
 import { ReportActions } from "@/components/shared/report-actions";
-import { db, MAINTENANCE_QUERY_KEYS } from "./shared";
+import { db, MAINTENANCE_QUERY_KEYS, type PartRow } from "./shared";
 
 type SheetRow = {
   part_id: string;
+  part_number: string | null;
   name: string;
   unit: string;
   category: string;
+  is_active: boolean;
   opening: number;
   new_stock: number;
   total_stock: number;
@@ -55,11 +66,18 @@ const monthRange = (month: string) => {
 };
 const monthLabel = (month: string) =>
   new Date(`${month}-01T12:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+const dayLabel = (day: string) =>
+  new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 const prevMonth = () => {
   const d = new Date(`${localDay().slice(0, 7)}-15T12:00:00`);
   d.setMonth(d.getMonth() - 1);
   return d.toISOString().slice(0, 7);
 };
+const qty = (v: number | string) => (Number(v) ? num(Number(v)) : "");
 
 // ------------------------------------------------------------ pasted sheet
 type Parsed = {
@@ -99,7 +117,7 @@ function splitCsv(line: string) {
 // Columns as on the sheet: S/N, Description, Opening, New, Total, Qty out,
 // Received by, Closing. A row without the S/N (7 columns) is read the same
 // way from Description on. Header and blank lines are skipped.
-export function parseSheet(text: string): Parsed[] {
+function parseSheet(text: string): Parsed[] {
   const rows: Parsed[] = [];
   const lines = text.split(/\r?\n/);
   lines.forEach((raw, i) => {
@@ -131,18 +149,31 @@ export function parseSheet(text: string): Parsed[] {
   return rows;
 }
 
-export function PartsMonthlySheet({
+// ------------------------------------------------------------ the table
+export function PartsSheetTable({
   factoryId,
+  parts,
   canLoad,
+  search,
+  pendingOut,
+  isLow,
+  renderActions,
 }: {
   factoryId: string | null | undefined;
+  /** the parts that pass the page's filters (category, low stock, search) */
+  parts: PartRow[];
   canLoad: boolean;
+  search: ReactNode;
+  pendingOut: Map<string, number>;
+  isLow: (p: PartRow) => boolean;
+  renderActions: (p: PartRow) => ReactNode;
 }) {
-  const qc = useQueryClient();
+  const [mode, setMode] = useState<"day" | "month">("day");
+  const [day, setDay] = useState(localDay());
   const [month, setMonth] = useState(localDay().slice(0, 7));
-  const [q, setQ] = useState("");
   const [movedOnly, setMovedOnly] = useState(false);
-  const { from, to } = monthRange(month);
+  const { from, to } = mode === "day" ? { from: day, to: day } : monthRange(month);
+  const period = mode === "day" ? dayLabel(day) : monthLabel(month);
 
   const sheet = useQuery({
     queryKey: ["maintenance-parts-sheet", factoryId, from, to],
@@ -158,12 +189,174 @@ export function PartsMonthlySheet({
     },
   });
 
+  const byId = new Map(parts.map((p) => [p.id, p]));
   const rows = (sheet.data ?? [])
-    .filter((r) => !movedOnly || Number(r.new_stock) || Number(r.qty_out))
-    .filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()));
+    .filter((r) => byId.has(r.part_id))
+    .filter((r) => !movedOnly || Number(r.new_stock) || Number(r.qty_out));
   const sum = (k: keyof SheetRow) => rows.reduce((s, r) => s + Number(r[k] ?? 0), 0);
 
-  // ---- loading a paper sheet
+  return (
+    <Card className="rounded-2xl">
+      <CardContent className="space-y-3 overflow-x-auto pt-6">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label className="text-xs">Show</Label>
+              <Select value={mode} onValueChange={(v) => setMode(v as "day" | "month")}>
+                <SelectTrigger className="w-32">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="day">Day</SelectItem>
+                  <SelectItem value="month">Month</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{mode === "day" ? "Date" : "Month"}</Label>
+              {mode === "day" ? (
+                <Input
+                  type="date"
+                  className="w-44"
+                  value={day}
+                  onChange={(e) => e.target.value && setDay(e.target.value)}
+                />
+              ) : (
+                <Input
+                  type="month"
+                  className="w-44"
+                  value={month}
+                  onChange={(e) => e.target.value && setMonth(e.target.value)}
+                />
+              )}
+            </div>
+            <Button
+              variant={movedOnly ? "default" : "outline"}
+              size="sm"
+              onClick={() => setMovedOnly(!movedOnly)}
+            >
+              Only parts that moved
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <ReportActions
+              title={`Spare parts store report — ${period}`}
+              fileName={`spare-parts-${mode === "day" ? day : month}`}
+              columns={[
+                { key: "sn", label: "S/N" },
+                { key: "name", label: "Description" },
+                { key: "opening", label: "Opening stock" },
+                { key: "new_stock", label: "New stock" },
+                { key: "total_stock", label: "Total stock" },
+                { key: "qty_out", label: "Qty out" },
+                { key: "received_by", label: "Received by" },
+                { key: "closing", label: "Closing stock" },
+              ]}
+              rows={rows.map((r) => ({
+                sn: r.part_number ?? "",
+                name: r.name,
+                opening: num(Number(r.opening)),
+                new_stock: qty(r.new_stock),
+                total_stock: num(Number(r.total_stock)),
+                qty_out: qty(r.qty_out),
+                received_by: r.received_by ?? "",
+                closing: num(Number(r.closing)),
+              }))}
+            />
+            {canLoad && <LoadSheetButton factoryId={factoryId} />}
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Opening stock + New stock = Total stock; Total stock − Qty out = Closing stock. A day's
+          Closing stock is the next day's Opening stock.
+        </p>
+        {search}
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>S/N</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead className="text-right">Opening stock</TableHead>
+              <TableHead className="text-right">New stock</TableHead>
+              <TableHead className="text-right">Total stock</TableHead>
+              <TableHead className="text-right">Qty out</TableHead>
+              <TableHead>Received by</TableHead>
+              <TableHead className="text-right">Closing stock</TableHead>
+              <TableHead></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => {
+              const p = byId.get(r.part_id)!;
+              return (
+                <TableRow key={r.part_id} className={r.is_active ? undefined : "opacity-60"}>
+                  <TableCell>{r.part_number ?? "—"}</TableCell>
+                  <TableCell className="font-medium">
+                    {r.name}
+                    {!r.is_active && (
+                      <Badge variant="outline" className="ml-2">
+                        Inactive
+                      </Badge>
+                    )}
+                    {isLow(p) && (
+                      <Badge variant="destructive" className="ml-2">
+                        Low
+                      </Badge>
+                    )}
+                    {pendingOut.has(p.id) && (
+                      <div className="text-xs font-normal text-muted-foreground">
+                        {num(pendingOut.get(p.id))} awaiting approval
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right">{num(Number(r.opening))}</TableCell>
+                  <TableCell className="text-right">{qty(r.new_stock)}</TableCell>
+                  <TableCell className="text-right">{num(Number(r.total_stock))}</TableCell>
+                  <TableCell className="text-right">{qty(r.qty_out)}</TableCell>
+                  <TableCell>{r.received_by ?? ""}</TableCell>
+                  <TableCell className="text-right font-semibold">
+                    {num(Number(r.closing))}
+                  </TableCell>
+                  <TableCell>{renderActions(p)}</TableCell>
+                </TableRow>
+              );
+            })}
+            {rows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
+                  {sheet.isLoading
+                    ? "Loading…"
+                    : sheet.isError
+                      ? "Couldn't load parts."
+                      : "No parts for this period."}
+                </TableCell>
+              </TableRow>
+            ) : (
+              <TableRow>
+                <TableCell colSpan={2} className="font-semibold">
+                  TOTAL
+                </TableCell>
+                <TableCell className="text-right font-semibold">{num(sum("opening"))}</TableCell>
+                <TableCell className="text-right font-semibold">{num(sum("new_stock"))}</TableCell>
+                <TableCell className="text-right font-semibold">
+                  {num(sum("total_stock"))}
+                </TableCell>
+                <TableCell className="text-right font-semibold">{num(sum("qty_out"))}</TableCell>
+                <TableCell />
+                <TableCell className="text-right font-semibold">{num(sum("closing"))}</TableCell>
+                <TableCell />
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------ load a paper sheet
+function LoadSheetButton({ factoryId }: { factoryId: string | null | undefined }) {
+  const qc = useQueryClient();
   const [loadOpen, setLoadOpen] = useState(false);
   const [loadMonth, setLoadMonth] = useState(prevMonth());
   const [text, setText] = useState("");
@@ -195,7 +388,6 @@ export function PartsMonthlySheet({
       setResult(res);
       MAINTENANCE_QUERY_KEYS.forEach((queryKey) => qc.invalidateQueries({ queryKey }));
       qc.invalidateQueries({ queryKey: ["maintenance-parts-sheet"] });
-      setMonth(loadMonth);
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -207,127 +399,17 @@ export function PartsMonthlySheet({
   };
 
   return (
-    <Card className="rounded-2xl">
-      <CardHeader className="flex flex-row flex-wrap items-end justify-between gap-2 space-y-0">
-        <div>
-          <CardTitle className="text-base">
-            Monthly report for spare parts store — {monthLabel(month)}
-          </CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Opening + New stock = Total stock; Total stock − Qty out = Closing stock.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1">
-            <Label className="text-xs">Month</Label>
-            <Input
-              type="month"
-              className="w-44"
-              value={month}
-              onChange={(e) => e.target.value && setMonth(e.target.value)}
-            />
-          </div>
-          <Button
-            variant={movedOnly ? "default" : "outline"}
-            size="sm"
-            onClick={() => setMovedOnly(!movedOnly)}
-          >
-            Only parts that moved
-          </Button>
-          <ReportActions
-            title={`Monthly report for spare parts store ${monthLabel(month)}`}
-            fileName={`spare-parts-${month}`}
-            columns={[
-              { key: "sn", label: "S/N" },
-              { key: "name", label: "Description" },
-              { key: "opening", label: "Opening stock" },
-              { key: "new_stock", label: "New stock" },
-              { key: "total_stock", label: "Total stock" },
-              { key: "qty_out", label: "Qty out" },
-              { key: "received_by", label: "Received by" },
-              { key: "closing", label: "Closing stock" },
-            ]}
-            rows={rows.map((r, i) => ({
-              sn: i + 1,
-              name: r.name,
-              opening: num(Number(r.opening)),
-              new_stock: Number(r.new_stock) ? num(Number(r.new_stock)) : "",
-              total_stock: num(Number(r.total_stock)),
-              qty_out: Number(r.qty_out) ? num(Number(r.qty_out)) : "",
-              received_by: r.received_by ?? "",
-              closing: num(Number(r.closing)),
-            }))}
-          />
-          {canLoad && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setResult([]);
-                setLoadOpen(true);
-              }}
-            >
-              <FileUp className="mr-2 h-4 w-4" /> Load sheet
-            </Button>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <SearchBox value={q} onChange={setQ} className="mb-3" />
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>S/N</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead className="text-right">Opening stock</TableHead>
-              <TableHead className="text-right">New stock</TableHead>
-              <TableHead className="text-right">Total stock</TableHead>
-              <TableHead className="text-right">Qty out</TableHead>
-              <TableHead>Received by</TableHead>
-              <TableHead className="text-right">Closing stock</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r, i) => (
-              <TableRow key={r.part_id}>
-                <TableCell>{i + 1}</TableCell>
-                <TableCell className="font-medium">{r.name}</TableCell>
-                <TableCell className="text-right">{num(Number(r.opening))}</TableCell>
-                <TableCell className="text-right">
-                  {Number(r.new_stock) ? num(Number(r.new_stock)) : ""}
-                </TableCell>
-                <TableCell className="text-right">{num(Number(r.total_stock))}</TableCell>
-                <TableCell className="text-right">
-                  {Number(r.qty_out) ? num(Number(r.qty_out)) : ""}
-                </TableCell>
-                <TableCell>{r.received_by ?? ""}</TableCell>
-                <TableCell className="text-right font-semibold">{num(Number(r.closing))}</TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="py-6 text-center text-muted-foreground">
-                  {sheet.isLoading ? "Loading…" : "No parts for this month."}
-                </TableCell>
-              </TableRow>
-            ) : (
-              <TableRow>
-                <TableCell colSpan={2} className="font-semibold">
-                  TOTAL
-                </TableCell>
-                <TableCell className="text-right font-semibold">{num(sum("opening"))}</TableCell>
-                <TableCell className="text-right font-semibold">{num(sum("new_stock"))}</TableCell>
-                <TableCell className="text-right font-semibold">
-                  {num(sum("total_stock"))}
-                </TableCell>
-                <TableCell className="text-right font-semibold">{num(sum("qty_out"))}</TableCell>
-                <TableCell />
-                <TableCell className="text-right font-semibold">{num(sum("closing"))}</TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          setResult([]);
+          setLoadOpen(true);
+        }}
+      >
+        <FileUp className="mr-2 h-4 w-4" /> Load sheet
+      </Button>
       <Dialog open={loadOpen} onOpenChange={setLoadOpen}>
         <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
           <DialogHeader>
@@ -460,6 +542,6 @@ export function PartsMonthlySheet({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </>
   );
 }
