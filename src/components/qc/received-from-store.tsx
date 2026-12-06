@@ -658,7 +658,10 @@ export function ReceivedFromStorePanel({ factoryId }: { factoryId: string }) {
                           {r.rejected_at ? ` · ${when(r.rejected_at)}` : ""}
                         </div>
                       </div>
-                    ) : (r.kind === "preform" ? canAcceptPreforms : canAct) ? (
+                    ) : (r.kind === "preform" ? canAcceptPreforms : canAct) ||
+                      // Named to me by the Store: always mine to accept or reject
+                      // (user, 2026-12-06: Joy couldn't see the buttons).
+                      (!!myId && r.issued_to_user === myId && r.issued_by !== myId) ? (
                       <div className="flex gap-1">
                         <Button
                           variant="ghost"
