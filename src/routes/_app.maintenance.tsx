@@ -58,6 +58,7 @@ import {
 import { requestDelete } from "@/lib/request-delete";
 import { num } from "@/lib/format";
 import { PartsInventoryTab } from "@/components/maintenance/parts-inventory";
+import { PartsMonthlySheet } from "@/components/maintenance/parts-sheet";
 import { MaintenanceLogTab } from "@/components/maintenance/maintenance-log";
 import { MaintenanceExpensesTab } from "@/components/maintenance/expenses";
 import { VehicleExpensesTab } from "@/components/maintenance/vehicle-expenses";
@@ -660,8 +661,9 @@ function MaintenancePage() {
           )}
         </TabsList>
 
-        <TabsContent value="parts" className="pt-4">
+        <TabsContent value="parts" className="space-y-4 pt-4">
           <PartsInventoryTab factoryId={factoryId} write={write} canAdjust={canEdit("logistics")} />
+          <PartsMonthlySheet factoryId={factoryId} canLoad={write} />
         </TabsContent>
 
         <TabsContent value="log" className="pt-4">
