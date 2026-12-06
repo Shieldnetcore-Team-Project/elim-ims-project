@@ -252,8 +252,8 @@ export function PartsSheetTable({
                 { key: "received_by", label: "Received by" },
                 { key: "closing", label: "Closing stock" },
               ]}
-              rows={rows.map((r) => ({
-                sn: r.part_number ?? "",
+              rows={rows.map((r, i) => ({
+                sn: i + 1,
                 name: r.name,
                 opening: num(Number(r.opening)),
                 new_stock: qty(r.new_stock),
@@ -286,11 +286,11 @@ export function PartsSheetTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map((r) => {
+            {rows.map((r, i) => {
               const p = byId.get(r.part_id)!;
               return (
                 <TableRow key={r.part_id} className={r.is_active ? undefined : "opacity-60"}>
-                  <TableCell>{r.part_number ?? "—"}</TableCell>
+                  <TableCell>{i + 1}</TableCell>
                   <TableCell className="font-medium">
                     {r.name}
                     {!r.is_active && (
