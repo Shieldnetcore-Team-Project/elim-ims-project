@@ -61,6 +61,8 @@ import { PartsInventoryTab } from "@/components/maintenance/parts-inventory";
 import { MaintenanceLogTab } from "@/components/maintenance/maintenance-log";
 import { MaintenanceExpensesTab } from "@/components/maintenance/expenses";
 import { VehicleExpensesTab } from "@/components/maintenance/vehicle-expenses";
+import { BillsRepairsTab, FuelOilTab, MonthlySheetTab } from "@/components/maintenance/fuel-sheet";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import {
   PrintRequisitionButton,
   RequisitionItemsEditor,
@@ -249,6 +251,8 @@ function MaintenancePage() {
   const factory = useFactoryId();
   const factoryId = factory.data;
   const write = canWrite("logistics");
+  // Lugbe keeps the monthly maintenance sheet (user, 2026-12-06).
+  const isLugbe = useActiveFactoryCode() === "lugbe";
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [requestOpen, setRequestOpen] = useState(false);
@@ -641,6 +645,19 @@ function MaintenancePage() {
           <TabsTrigger value="vehicle-expenses">
             <Fuel className="mr-1.5 h-4 w-4" /> Vehicle Expenses
           </TabsTrigger>
+          {isLugbe && (
+            <>
+              <TabsTrigger value="fuel-oil">
+                <Fuel className="mr-1.5 h-4 w-4" /> Fuel & Oil
+              </TabsTrigger>
+              <TabsTrigger value="bills-repairs">
+                <Wrench className="mr-1.5 h-4 w-4" /> Bills & Repairs
+              </TabsTrigger>
+              <TabsTrigger value="monthly-sheet">
+                <ClipboardList className="mr-1.5 h-4 w-4" /> Monthly Sheet
+              </TabsTrigger>
+            </>
+          )}
         </TabsList>
 
         <TabsContent value="parts" className="pt-4">
@@ -777,6 +794,32 @@ function MaintenancePage() {
             canDelete={canDelete("logistics")}
           />
         </TabsContent>
+
+        {isLugbe && (
+          <>
+            <TabsContent value="fuel-oil" className="pt-4">
+              <FuelOilTab
+                factoryId={factoryId}
+                vehicles={vehicles.data ?? []}
+                canCreate={write}
+                canEdit={canEdit("logistics")}
+                canDelete={canDelete("logistics")}
+              />
+            </TabsContent>
+            <TabsContent value="bills-repairs" className="pt-4">
+              <BillsRepairsTab
+                factoryId={factoryId}
+                vehicles={vehicles.data ?? []}
+                canCreate={write}
+                canEdit={canEdit("logistics")}
+                canDelete={canDelete("logistics")}
+              />
+            </TabsContent>
+            <TabsContent value="monthly-sheet" className="pt-4">
+              <MonthlySheetTab factoryId={factoryId} />
+            </TabsContent>
+          </>
+        )}
 
         <TabsContent value="vehicles" className="space-y-4 pt-4">
           {write && (
