@@ -136,6 +136,7 @@ export function CustomerAccountDialog({
         .from("payments_received")
         .select("id,receipt_number,payment_date,created_at,amount,payment_method,sale_id")
         .eq("customer_id", customerId)
+        .order("payment_date", { ascending: true })
         .order("created_at", { ascending: true });
       if (error) throw error;
       return (data ?? []) as CustomerPaymentRow[];
@@ -463,7 +464,7 @@ export function CustomerAccountDialog({
               <TableHeader>
                 <TableRow>
                   <TableHead>Receipt</TableHead>
-                  <TableHead>Date & Time</TableHead>
+                  <TableHead>Date paid</TableHead>
                   <TableHead>Method</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
                 </TableRow>
@@ -473,7 +474,7 @@ export function CustomerAccountDialog({
                   <TableRow key={p.id}>
                     <TableCell className="font-mono text-xs">{p.receipt_number}</TableCell>
                     <TableCell className="whitespace-nowrap text-xs">
-                      {new Date(p.created_at).toLocaleString()}
+                      {new Date(`${p.payment_date.slice(0, 10)}T00:00:00`).toLocaleDateString()}
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className="capitalize">

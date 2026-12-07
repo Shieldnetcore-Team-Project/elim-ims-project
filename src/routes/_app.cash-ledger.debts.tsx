@@ -691,6 +691,7 @@ function DebtDetailDialog({
         .from("debt_payments")
         .select("id,amount,payment_method,payment_date,created_at,received_by,remarks")
         .eq("debt_id", debt.id)
+        .order("payment_date", { ascending: true })
         .order("created_at", { ascending: true });
       if (error) throw error;
       return (data ?? []) as DebtPayment[];
@@ -745,7 +746,7 @@ function DebtDetailDialog({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Date & Time</TableHead>
+                <TableHead>Date paid</TableHead>
                 <TableHead>Method</TableHead>
                 <TableHead>Remarks</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
@@ -755,7 +756,7 @@ function DebtDetailDialog({
               {(payments.data ?? []).map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="whitespace-nowrap text-xs">
-                    {new Date(p.created_at).toLocaleString()}
+                    {new Date(`${p.payment_date.slice(0, 10)}T00:00:00`).toLocaleDateString()}
                   </TableCell>
                   <TableCell>
                     <Badge variant="outline" className="capitalize">

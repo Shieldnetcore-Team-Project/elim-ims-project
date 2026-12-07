@@ -131,11 +131,10 @@ BEGIN
   PERFORM pg_temp.check(jsonb_array_length(v_st->'invoices') = 2, 'both purchases in the one-year statement');
   PERFORM pg_temp.check((v_st->'closing'->>'debt')::numeric = 22000, 'closing balance 22,000');
   PERFORM pg_temp.check((SELECT SUM((i->>'outstanding')::numeric) FROM jsonb_array_elements(v_st->'invoices') i) = 22000, 'invoice balances add to closing');
-  -- The running balance is dated by when entries were posted (both were
-  -- approved today), while each invoice keeps its own sale date; the older
-  -- invoice is still owing, so a one-month statement lists it too.
+  -- The running balance goes by invoice and payment dates (20261207130000):
+  -- the 200-day-old invoice is brought forward; still owing, it is listed too.
   v_st := public.customer_statement(v_b, CURRENT_DATE - 30, CURRENT_DATE);
-  PERFORM pg_temp.check((v_st->'opening'->>'debt')::numeric = 0 AND (v_st->'closing'->>'debt')::numeric = 22000, 'opening/closing from ledger');
+  PERFORM pg_temp.check((v_st->'opening'->>'debt')::numeric = 10000 AND (v_st->'closing'->>'debt')::numeric = 22000, 'opening/closing from ledger');
   PERFORM pg_temp.check(jsonb_array_length(v_st->'invoices') = 2, 'owing older invoice carried into a short statement');
 END $$;
 SELECT 'ok' AS result;

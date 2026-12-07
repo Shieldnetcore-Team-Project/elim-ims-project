@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/metrics";
 import { money } from "@/lib/format";
+import { byEventDate } from "@/lib/ledger-dates";
 
 // Customer account = the append-only ledger (customer_account_transactions)
 // plus the summary view built on it. These tables/views were added after the
@@ -43,6 +44,8 @@ export type LedgerTxn = {
   description: string | null;
   notes: string | null;
   created_at: string;
+  // The day it happened (byEventDate): paid / invoiced, not when typed in.
+  on: string;
 };
 
 export type AccountSummary = {
@@ -94,7 +97,7 @@ export function useCustomerAccount(customerId: string | undefined) {
     enabled,
     queryFn: async () => {
       const db = supabase as any;
-      const [summaryRes, ledger, pendingRes] = await Promise.all([
+      const [summaryRes, ledger, pendingRes, paid, sold] = await Promise.all([
         db.from("customer_account_summary").select("*").eq("customer_id", customerId).maybeSingle(),
         fetchAll<LedgerTxn>(
           (a, b) =>
@@ -114,6 +117,25 @@ export function useCustomerAccount(customerId: string | undefined) {
           .eq("status", "pending_approval")
           .is("deleted_at", null)
           .order("created_at", { ascending: true }),
+        // When the money was paid and the sales were made, for the dates.
+        fetchAll<{ id: string; payment_date: string }>(
+          (a, b) =>
+            db
+              .from("payments_received")
+              .select("id,payment_date")
+              .eq("customer_id", customerId)
+              .order("id")
+              .range(a, b) as any,
+        ),
+        fetchAll<{ id: string; sale_date: string }>(
+          (a, b) =>
+            db
+              .from("sales")
+              .select("id,sale_date")
+              .eq("customer_id", customerId)
+              .order("id")
+              .range(a, b) as any,
+        ),
       ]);
       if (summaryRes.error) throw summaryRes.error;
       if (pendingRes.error) throw pendingRes.error;
@@ -132,7 +154,7 @@ export function useCustomerAccount(customerId: string | undefined) {
             total_payments: toNum(s.total_payments),
           }
         : EMPTY_SUMMARY;
-      const rows = ledger.map((r) => ({
+      const entries = ledger.map((r) => ({
         ...r,
         amount: toNum(r.amount),
         goods_value: toNum(r.goods_value),
@@ -143,6 +165,11 @@ export function useCustomerAccount(customerId: string | undefined) {
         credit_after: toNum(r.credit_after),
         debt_after: toNum(r.debt_after),
       }));
+      const rows = byEventDate(
+        entries,
+        new Map(paid.map((p) => [p.id, p.payment_date])),
+        new Map(sold.map((s) => [s.id, s.sale_date])),
+      );
       const pendingSales: PendingSale[] = ((pendingRes.data ?? []) as any[]).map((p) => ({
         ...p,
         grand_total: toNum(p.grand_total),
@@ -296,7 +323,7 @@ export function buildDisplayRows(
       const items = r.sale_id ? lk.itemsBySale?.get(r.sale_id) : undefined;
       rows.push({
         key: r.id,
-        date: r.created_at,
+        date: `${r.on}T00:00:00`,
         reference: referenceOf(r, lk),
         description: items ? `Sale — ${items}` : "Sale",
         amount: r.goods_value,
@@ -335,7 +362,7 @@ export function buildDisplayRows(
     }
     rows.push({
       key: r.id,
-      date: r.created_at,
+      date: `${r.on}T00:00:00`,
       reference: referenceOf(r, lk),
       description,
       amount: Math.abs(amount),
@@ -396,12 +423,10 @@ export function buildStatement(
   range: StatementRange,
   lookups: LedgerLookups = {},
 ): Statement {
-  const at = (r: LedgerTxn) => new Date(r.created_at).getTime();
-  const fromMs = range.from ? new Date(`${range.from}T00:00:00`).getTime() : -Infinity;
-  const toMs = range.to ? new Date(`${range.to}T23:59:59.999`).getTime() : Infinity;
-
-  const before = ledger.filter((r) => at(r) < fromMs);
-  const inRange = ledger.filter((r) => at(r) >= fromMs && at(r) <= toMs);
+  const before = ledger.filter((r) => !!range.from && r.on < range.from);
+  const inRange = ledger.filter(
+    (r) => (!range.from || r.on >= range.from) && (!range.to || r.on <= range.to),
+  );
   const openRow = before[before.length - 1];
   const lastRow = inRange[inRange.length - 1];
   const opening = { credit: openRow?.credit_after ?? 0, debt: openRow?.debt_after ?? 0 };
