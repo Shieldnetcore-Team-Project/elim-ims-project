@@ -5550,6 +5550,7 @@ function CollectPaymentDialog({
     useStartMethod<(typeof COLLECT_METHODS)[number]>("cash"),
   );
   const [remarks, setRemarks] = useState("");
+  const [date, setDate] = useState(todayLagos());
   // One key per dialog: a double-click replays the first result.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   const value = Number(amount);
@@ -5566,6 +5567,7 @@ function CollectPaymentDialog({
           payment_method: method,
           remarks: remarks.trim() || `Collected by ${repName}`,
           collected_by_rep: repId,
+          payment_date: date,
           idempotency_key: idempotencyKey,
         },
       });
@@ -5622,6 +5624,15 @@ function CollectPaymentDialog({
           </div>
         </div>
         <div>
+          <Label>Date paid</Label>
+          <Input
+            type="date"
+            max={todayLagos()}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </div>
+        <div>
           <Label>Remarks</Label>
           <Input
             value={remarks}
@@ -5634,7 +5645,10 @@ function CollectPaymentDialog({
         </p>
       </div>
       <DialogFooter>
-        <Button disabled={save.isPending || !(value > 0) || !method} onClick={() => save.mutate()}>
+        <Button
+          disabled={save.isPending || !(value > 0) || !method || !date || date > todayLagos()}
+          onClick={() => save.mutate()}
+        >
           {save.isPending ? "Saving…" : "Record payment"}
         </Button>
       </DialogFooter>

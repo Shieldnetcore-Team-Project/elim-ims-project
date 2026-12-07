@@ -254,6 +254,7 @@ export function DebtsPage() {
       amount: number;
       method: PaymentMethod;
       remarks: string;
+      date: string;
     }) => {
       const { data, error } = await supabase.rpc("record_payment", {
         payload: {
@@ -264,6 +265,7 @@ export function DebtsPage() {
           amount: input.amount,
           payment_method: input.method,
           remarks: input.remarks,
+          payment_date: input.date,
           idempotency_key: payKey,
         } as any,
       });
@@ -282,7 +284,7 @@ export function DebtsPage() {
           logo_url: settings.data?.logo_url,
         },
         receipt_number: res.receipt_number,
-        payment_date: todayLagos(),
+        payment_date: input.date,
         customer_name: input.debt.customers?.name,
         invoice_number: input.debt.sales?.invoice_number,
         amount: input.amount,
@@ -625,8 +627,8 @@ export function DebtsPage() {
             return (
               <DebtDetailDialog
                 debt={debt}
-                onAddPayment={(amount, method, remarks) =>
-                  pay.mutate({ debt, amount, method, remarks })
+                onAddPayment={(amount, method, remarks, date) =>
+                  pay.mutate({ debt, amount, method, remarks, date })
                 }
                 saving={pay.isPending}
                 onPrintStatement={() => printStatement(debt)}
@@ -673,7 +675,7 @@ function DebtDetailDialog({
   onPrintStatement,
 }: {
   debt: Debt;
-  onAddPayment: (amount: number, method: PaymentMethod, remarks: string) => void;
+  onAddPayment: (amount: number, method: PaymentMethod, remarks: string, date: string) => void;
   saving: boolean;
   onPrintStatement: () => void;
 }) {
@@ -683,6 +685,7 @@ function DebtDetailDialog({
   const startMethod = useStartMethod<PaymentMethod>("cash");
   const [method, setMethod] = useState<PaymentMethod>(startMethod);
   const [remarks, setRemarks] = useState("");
+  const [date, setDate] = useState(todayLagos());
 
   const payments = useQuery({
     queryKey: ["debt-payments", debt.id],
@@ -702,6 +705,7 @@ function DebtDetailDialog({
     setAmount(outstanding);
     setMethod(startMethod);
     setRemarks("");
+    setDate(todayLagos());
     setAdding(true);
   };
 
@@ -710,7 +714,7 @@ function DebtDetailDialog({
       toast.error(PICK_METHOD_MESSAGE);
       return;
     }
-    onAddPayment(amount, method, remarks);
+    onAddPayment(amount, method, remarks, date);
     setAdding(false);
   };
 
@@ -802,6 +806,15 @@ function DebtDetailDialog({
               </Select>
             </div>
             <div>
+              <Label>Date paid</Label>
+              <Input
+                type="date"
+                max={todayLagos()}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </div>
+            <div>
               <Label>Remarks</Label>
               <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
             </div>
@@ -810,7 +823,14 @@ function DebtDetailDialog({
                 Cancel
               </Button>
               <Button
-                disabled={saving || amount <= 0 || amount > outstanding || !method}
+                disabled={
+                  saving ||
+                  amount <= 0 ||
+                  amount > outstanding ||
+                  !method ||
+                  !date ||
+                  date > todayLagos()
+                }
                 onClick={submit}
               >
                 {saving ? "Saving…" : "Record & Print Receipt"}

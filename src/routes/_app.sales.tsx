@@ -430,6 +430,7 @@ function SalesPage() {
       sale: SaleRow;
       payments: { amount: number; method: PaymentMethod }[];
       remarks: string;
+      date: string;
     }) => {
       input.payments.forEach((p) => requireMethod(p.method));
       const { data, error } = await supabase.rpc("record_payment", {
@@ -439,6 +440,7 @@ function SalesPage() {
           sale_id: input.sale.id,
           payments: input.payments,
           remarks: input.remarks,
+          payment_date: input.date || undefined,
           idempotency_key: payKey,
         } as any,
       });
@@ -1079,7 +1081,10 @@ function SalesPage() {
           <PayDialog
             sale={payTarget}
             saving={pay.isPending}
-            onSubmit={(payments, remarks) => pay.mutate({ sale: payTarget, payments, remarks })}
+            canBackdate={warehouseView}
+            onSubmit={(payments, remarks, date) =>
+              pay.mutate({ sale: payTarget, payments, remarks, date })
+            }
           />
         )}
       </Dialog>
@@ -1252,16 +1257,20 @@ function PayDialog({
   sale,
   onSubmit,
   saving,
+  canBackdate,
 }: {
   sale: SaleRow;
-  onSubmit: (payments: PaymentLine[], remarks: string) => void;
+  onSubmit: (payments: PaymentLine[], remarks: string, date: string) => void;
   saving: boolean;
+  // Not at the shop: its money belongs to the cash-up of the day it came in.
+  canBackdate: boolean;
 }) {
   const startMethod = useStartMethod<PaymentMethod>("cash");
   const [payments, setPayments] = useState<PaymentLine[]>([
     { amount: Number(sale.balance), method: startMethod },
   ]);
   const [remarks, setRemarks] = useState("");
+  const [date, setDate] = useState(todayLagos());
   const total = payments.reduce((s, p) => s + (p.amount || 0), 0);
   const balance = Number(sale.balance);
   return (
@@ -1296,6 +1305,17 @@ function PayDialog({
           <span>Total</span>
           <span className={total > balance ? "text-destructive" : ""}>{money(total)}</span>
         </div>
+        {canBackdate && (
+          <div>
+            <Label>Date paid</Label>
+            <Input
+              type="date"
+              max={todayLagos()}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
+        )}
         <div>
           <Label>Remarks</Label>
           <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
@@ -1307,12 +1327,14 @@ function PayDialog({
             saving ||
             total <= 0 ||
             total > balance ||
+            (canBackdate && (!date || date > todayLagos())) ||
             payments.some((p) => p.amount > 0 && !p.method)
           }
           onClick={() =>
             onSubmit(
               payments.filter((p) => p.amount > 0),
               remarks,
+              canBackdate ? date : "",
             )
           }
         >
