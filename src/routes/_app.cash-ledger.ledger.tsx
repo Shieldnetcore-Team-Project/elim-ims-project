@@ -51,6 +51,11 @@ import { toast } from "sonner";
 import { generateReceiptPdf } from "@/lib/pdf";
 import { logAudit } from "@/lib/audit";
 import { todayLagos } from "@/lib/dates";
+import {
+  RecordPaymentDialog,
+  type PaymentInput,
+  type PaymentMethod,
+} from "@/components/accounting/record-payment-dialog";
 import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
 
 export const Route = createFileRoute("/_app/cash-ledger/ledger")({
@@ -64,7 +69,6 @@ export const Route = createFileRoute("/_app/cash-ledger/ledger")({
   ),
 });
 
-type PaymentMethod = "cash" | "transfer" | "pos" | "card" | "cheque" | "credit";
 type TxType = "receipt" | "payment";
 type UnifiedRow = {
   id: string;
@@ -82,15 +86,7 @@ type UnifiedRow = {
   reviewStatus?: string;
   receivedBy?: string | null;
 };
-type Customer = { id: string; name: string; sales_rep_id?: string | null };
 type RepBrief = { id: string; full_name: string };
-type SaleBrief = {
-  id: string;
-  invoice_number: string;
-  customer_id: string | null;
-  customer_name: string | null;
-  balance: number;
-};
 
 const CATEGORY_LABELS: Record<string, string> = {
   other_income: "Other Income",
@@ -142,20 +138,6 @@ export function LedgerPage() {
     },
   });
 
-  const customers = useQuery({
-    queryKey: ["customers-brief-p", factoryId],
-    enabled: !!factoryId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("customers")
-        .select("id,name,sales_rep_id")
-        .eq("factory_id", factoryId!)
-        .is("removed_at", null)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as Customer[];
-    },
-  });
   // Marketers who can be credited with collecting a payment. Only readable
   // with Distribution access; without it the choice is simply not offered.
   const reps = useQuery({
@@ -172,22 +154,6 @@ export function LedgerPage() {
         .order("full_name");
       if (error) return [] as RepBrief[];
       return (data ?? []) as RepBrief[];
-    },
-  });
-
-  const sales = useQuery({
-    queryKey: ["sales-brief-p", factoryId],
-    enabled: !!factoryId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("sales")
-        .select("id,invoice_number,customer_id,customer_name,balance")
-        .eq("factory_id", factoryId!)
-        .gt("balance", 0)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return (data ?? []) as SaleBrief[];
     },
   });
 
@@ -247,7 +213,17 @@ export function LedgerPage() {
     qc.invalidateQueries({ queryKey: ["rp-receipts"] });
     qc.invalidateQueries({ queryKey: ["cf-cash-transactions"] });
     qc.invalidateQueries({ queryKey: ["debts"] });
-    qc.invalidateQueries({ queryKey: ["sales-brief-p"] });
+    for (const key of [
+      "payment-customers",
+      "payment-debts",
+      "credit-sales",
+      "credit-outstanding",
+      "acct-postings",
+      "acct-distributors",
+      "acct-sales",
+      "acct-payments",
+    ])
+      qc.invalidateQueries({ queryKey: [key] });
   };
 
   const rows: UnifiedRow[] = useMemo(() => {
@@ -326,22 +302,12 @@ export function LedgerPage() {
   // server replays the first result instead of recording it again.
   const [payKey, setPayKey] = useState(() => crypto.randomUUID());
   const recordPayment = useMutation({
-    mutationFn: async (input: {
-      customer_id: string | null;
-      sale_id: string | null;
-      amount: number;
-      method: PaymentMethod;
-      remarks: string;
-      date: string;
-      customer_name: string;
-      invoice_number: string;
-      collected_by_rep: string | null;
-    }) => {
+    mutationFn: async (input: PaymentInput) => {
       const { data, error } = await supabase.rpc("record_payment", {
         payload: {
           factory_id: factoryId,
           customer_id: input.customer_id,
-          sale_id: input.sale_id,
+          debt_id: input.debt_id,
           amount: input.amount,
           payment_method: input.method,
           remarks: input.remarks,
@@ -356,7 +322,10 @@ export function LedgerPage() {
     onSuccess: ({ res, input }) => {
       setPayKey(crypto.randomUUID());
       if (res.duplicate) return;
-      toast.success(`Receipt ${res.receipt_number}`);
+      const extra = Number(res.credit_added ?? 0);
+      toast.success(
+        `Receipt ${res.receipt_number}${extra > 0 ? ` — ${money(extra)} kept as advance` : ""}`,
+      );
       logAudit({
         action: "payment",
         entity: "payments_received",
@@ -413,11 +382,10 @@ export function LedgerPage() {
                 <HandCoins className="h-4 w-4" /> Record Payment
               </Button>
             </DialogTrigger>
-            {payOpen && (
-              <NewPaymentDialog
-                customers={customers.data ?? []}
+            {payOpen && factoryId && (
+              <RecordPaymentDialog
+                factoryId={factoryId}
                 reps={reps.data ?? []}
-                sales={sales.data ?? []}
                 saving={recordPayment.isPending}
                 onSubmit={(v) => recordPayment.mutate(v)}
               />
@@ -720,176 +688,6 @@ function ReversePaymentDialog({
           onClick={() => onSubmit(reason)}
         >
           {saving ? "Reversing…" : "Reverse payment"}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  );
-}
-
-function NewPaymentDialog({
-  customers,
-  reps,
-  sales,
-  onSubmit,
-  saving,
-}: {
-  customers: Customer[];
-  reps: RepBrief[];
-  sales: SaleBrief[];
-  onSubmit: (v: {
-    customer_id: string | null;
-    sale_id: string | null;
-    amount: number;
-    method: PaymentMethod;
-    remarks: string;
-    date: string;
-    customer_name: string;
-    invoice_number: string;
-    collected_by_rep: string | null;
-  }) => void;
-  saving: boolean;
-}) {
-  const [customerId, setCustomerIdRaw] = useState<string>("none");
-  const [repId, setRepId] = useState<string>("none");
-  // Choosing a customer pre-selects their assigned marketer as the collector.
-  const setCustomerId = (id: string) => {
-    setCustomerIdRaw(id);
-    setRepId(customers.find((c) => c.id === id)?.sales_rep_id ?? "none");
-  };
-  const [saleId, setSaleId] = useState<string>("none");
-  const [amount, setAmount] = useState(0);
-  const [method, setMethod] = useState<PaymentMethod>(useStartMethod<PaymentMethod>("cash"));
-  const [remarks, setRemarks] = useState("");
-  const [date, setDate] = useState(todayLagos());
-
-  const selectedSale = sales.find((s) => s.id === saleId);
-
-  return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>Record Payment</DialogTitle>
-      </DialogHeader>
-      <div className="grid gap-3">
-        <div>
-          <Label>Invoice (optional)</Label>
-          <Select
-            value={saleId}
-            onValueChange={(v) => {
-              setSaleId(v);
-              const s = sales.find((x) => x.id === v);
-              if (s) {
-                if (s.customer_id) setCustomerId(s.customer_id);
-                setAmount(Number(s.balance));
-              }
-            }}
-          >
-            <SelectTrigger>
-              <SelectValue placeholder="Link to an invoice…" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">— No invoice —</SelectItem>
-              {sales.map((s) => (
-                <SelectItem key={s.id} value={s.id}>
-                  {s.invoice_number} · {s.customer_name ?? "Walk-in"} · bal{" "}
-                  {money(Number(s.balance))}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div>
-          <Label>Customer</Label>
-          <Select value={customerId} onValueChange={setCustomerId}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select customer…" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">— None —</SelectItem>
-              {customers.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label>Date</Label>
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
-          <div>
-            <Label>Amount</Label>
-            <MoneyInput value={amount} onChange={setAmount} />
-          </div>
-        </div>
-        <div>
-          <Label>Method</Label>
-          <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
-            <SelectTrigger>
-              <SelectValue placeholder="Choose…" />
-            </SelectTrigger>
-            <SelectContent>
-              {(["cash", "transfer", "pos", "card", "cheque"] as PaymentMethod[]).map((m) => (
-                <SelectItem key={m} value={m} className="capitalize">
-                  {m}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {reps.length > 0 && (
-          <div>
-            <Label>Collected by marketer</Label>
-            <Select value={repId} onValueChange={setRepId}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">— Paid at the office —</SelectItem>
-                {reps.map((r) => (
-                  <SelectItem key={r.id} value={r.id}>
-                    {r.full_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {repId !== "none" && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Shows on the marketer&apos;s account; don&apos;t also record it as a remittance.
-              </p>
-            )}
-          </div>
-        )}
-        <div>
-          <Label>Remarks</Label>
-          <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
-        </div>
-        <p className="text-xs text-muted-foreground">
-          The receipt prints immediately. A different reviewer will confirm this payment afterward.
-        </p>
-      </div>
-      <DialogFooter>
-        <Button
-          disabled={saving || amount <= 0 || !method}
-          onClick={() =>
-            onSubmit({
-              customer_id: customerId === "none" ? null : customerId,
-              sale_id: saleId === "none" ? null : saleId,
-              customer_name:
-                customers.find((c) => c.id === customerId)?.name ??
-                selectedSale?.customer_name ??
-                "",
-              invoice_number: selectedSale?.invoice_number ?? "",
-              amount,
-              method,
-              remarks,
-              date,
-              collected_by_rep: repId === "none" ? null : repId,
-            })
-          }
-        >
-          {saving ? "Saving…" : "Record & Print Receipt"}
         </Button>
       </DialogFooter>
     </DialogContent>

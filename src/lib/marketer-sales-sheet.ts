@@ -63,9 +63,10 @@ export function sheetTotals(rows: SheetRow[]): Omit<SheetRow, "day"> {
 // columns, but from what the marketer loaded and handed in --
 //   Total sales          product loaded that day, less what came back
 //   Credit sales         sold to customers who still owed it that day
-//   Cash sales           the remittance less the recovery in it
+//   Cash sales           the remittances recorded, which commission is paid on
 //   Recovery             old credit customers paid that day
-//   Total cash remitted  the remittances recorded, which commission is paid on
+//   Total cash remitted  cash sales + recovery. A customer payment a marketer
+//                        collects is never also entered as a remittance.
 export type CommissionDayInput = {
   posted: number;
   returned: number;
@@ -86,14 +87,14 @@ export function buildCommissionRows(
     // Sundays only when something happened; other quiet days stay on the sheet.
     if (!x && d.getDay() === 0) continue;
     const recovery = round2(x?.recovery ?? 0);
-    const remitted = round2(x?.remitted ?? 0);
+    const cash = round2(x?.remitted ?? 0);
     out.push({
       day,
       total: round2((x?.posted ?? 0) - (x?.returned ?? 0)),
       credit: round2(x?.credit ?? 0),
-      cash: round2(remitted - recovery),
+      cash,
       recovery,
-      remitted,
+      remitted: round2(cash + recovery),
     });
   }
   return out;

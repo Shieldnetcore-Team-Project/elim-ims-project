@@ -115,7 +115,7 @@ function CommissionSheet({
       </div>
       <p className="text-xs text-muted-foreground">
         Total sales = product loaded less returned · Credit sales = what customers owed on the
-        day&apos;s sales · Cash sales = remitted less recovery · Recovery = old credit paid by
+        day&apos;s sales · Cash sales = remittances recorded · Recovery = old credit paid by
         customers · Total cash remitted = cash sales + recovery.
       </p>
       <Table>

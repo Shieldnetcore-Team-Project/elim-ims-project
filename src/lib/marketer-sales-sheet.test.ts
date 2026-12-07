@@ -58,7 +58,7 @@ test("commission sheet (Ayuba, 2, 3 and 11 Nov): loaded, credit, cash, recovery,
     "2026-11-04",
     new Map([
       ["2026-11-02", day(420000, 13050, 850, 0, 406100)],
-      ["2026-11-03", day(468650, 0, 0, 1500, 470150)],
+      ["2026-11-03", day(468650, 0, 0, 1500, 468650)],
     ]),
   );
   // Sunday 1 Nov is off; quiet Wednesday 4 Nov stays.
@@ -84,8 +84,9 @@ test("commission sheet: a short remittance shows as not yet remitted", () => {
       ],
     ]),
   );
-  assert.equal(row.cash, 55000);
-  assert.equal(notRemitted(row), 25000);
+  assert.equal(row.cash, 60000);
+  assert.equal(row.remitted, 65000);
+  assert.equal(notRemitted(row), 20000);
 });
 
 test("quiet Sundays drop off; quiet weekdays and busy Sundays stay", () => {
