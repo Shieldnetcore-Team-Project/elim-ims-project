@@ -250,18 +250,16 @@ export function usePendingAttention() {
       .neq("submitted_by", uid ?? ""),
   );
 
-  const warehousePostings = useCount(
-    "warehouse-postings",
-    canView("finance"),
-    uid,
-    fid,
-    async () => {
-      const { data, error } = await supabase.rpc(
-        "warehouse_postings_to_confirm" as never,
-        { p_factory: f } as never,
-      );
-      return { count: (data as unknown as number | null) ?? 0, error };
-    },
+  // Postings no longer wait for Accounts (2026-12-07). Only a distributor sale
+  // from before 29 Oct 2026 that was never posted still counts.
+  const warehousePostings = useCount("warehouse-postings", canView("finance"), uid, fid, () =>
+    (supabase as any)
+      .from("sales")
+      .select("id", { count: "exact", head: true })
+      .eq("factory_id", f)
+      .eq("status", "pending_approval")
+      .eq("is_warehouse_posting", true)
+      .is("deleted_at", null),
   );
 
   // Maintenance (permission key 'logistics'): parts issues and requests
@@ -318,7 +316,6 @@ export function usePendingAttention() {
       "qc_store_receipts",
       "production",
       "production_releases",
-      "posting_assessments",
       "delete_requests",
       "costing_sheets",
       "production_requests",
@@ -350,7 +347,7 @@ export function usePendingAttention() {
     { key: "sales", label: "Sales awaiting approval", to: "/sales", query: sales },
     {
       key: "warehouse-postings",
-      label: "Warehouse postings for Accounts to confirm",
+      label: "Old Warehouse sales not posted yet",
       to: "/accountant",
       search: { tab: "postings" },
       query: warehousePostings,

@@ -94,7 +94,7 @@ export const Route = createFileRoute("/_app/accountant")({
 // printing invoices, receiving payments and printing receipts, plus a single
 // activity feed of the money transactions (invoices, payments, expenses,
 // payroll). Every Warehouse posting (marketers, retail shop, distributors)
-// comes here to be assessed and paid (Postings), next to the marketer & retail
+// comes here to be printed and paid (Postings), next to the marketer & retail
 // accounts and the distributors' accounts. Recording and approving still happen on the existing pages
 // (Payments, Expenses, Payroll, Debts); the quick actions link there rather
 // than duplicating those forms.
@@ -1175,7 +1175,7 @@ function AccountantPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList className="flex-wrap">
             <TabsTrigger value="activity">All activity</TabsTrigger>
-            <TabsTrigger value="postings">Postings to assess</TabsTrigger>
+            <TabsTrigger value="postings">Postings</TabsTrigger>
             <TabsTrigger value="retail-daily">Retail daily</TabsTrigger>
             <TabsTrigger value="dispensers">Dispenser sales</TabsTrigger>
             <TabsTrigger value="invoices">Invoices</TabsTrigger>

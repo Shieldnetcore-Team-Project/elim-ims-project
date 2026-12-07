@@ -74,21 +74,16 @@ const statusVariant = (s: string): "default" | "secondary" | "outline" | "destru
   return "secondary";
 };
 
-// Warehouse postings to marketers and distributors land here for Accounts to
-// confirm, print the receipt and enter payment against (accounting_postings).
-//   distributor  posted when the Warehouse saves it, stock out at once
-//                (20261029140000); Confirm marks it checked (assess_posting)
-//                and prints the receipt; payment is a receipt on the invoice,
-//                any time. An older one still pending is posted by Confirm
-//                (confirm_warehouse_posting) or sent back by Reject.
-//   marketer     Confirm marks the dispatch checked (assess_posting) and
-//                prints its slip; payment is a remittance to the account
-// Postings to the Company Retail Shop are settled on Retail cash-up instead
-// (what was posted, sold, left and the money handed over), so they aren't
-// listed here. A chairman's gift is reviewed for the record only.
-// Distributor postings are posted at once from this day; older posted ones
-// were approved on the Sales page and aren't waiting on Accounts.
-const POSTED_AT_ONCE_FROM = new Date("2026-10-29T00:00:00+01:00");
+// Every Warehouse posting, for Accounts to print the invoice and enter payment
+// against (accounting_postings_between). Nothing waits for Accounts to confirm
+// any more (user, 2026-12-07): a posting is final when the Warehouse saves it,
+// and printing its invoice is all Accounts does with it. Payments stay exactly
+// what is recorded -- a receipt on a distributor's invoice, a remittance on a
+// marketer's account. Postings to the Company Retail Shop are settled on Retail
+// cash-up; a chairman's gift is listed for the record.
+// The one exception: a distributor sale saved before 29 Oct 2026 may still be
+// pending_approval, with its goods not yet out of stock. Confirm posts it
+// (confirm_warehouse_posting), Reject sends it back.
 
 // The list opens on everything since the system went live (stock migrated
 // 30 Oct 2026), at most a year back -- accounting_postings_between's limit.
@@ -102,8 +97,6 @@ const defaultFrom = () => {
 export function PostingsTab({ factoryId, currency }: { factoryId: string; currency: string }) {
   const qc = useQueryClient();
   const perms = usePermissions();
-  const canAssess =
-    perms.canWrite("payments") || perms.canWrite("debts") || perms.canPost("distribution");
   const canPayInvoice = perms.canWrite("payments") || perms.canWrite("debts");
   const canRemit = perms.canPost("distribution");
   // confirm_warehouse_posting / reject_warehouse_posting: finance + payments
@@ -116,7 +109,6 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
       : printDispatchSlip({ id: p.posting_id }, settings.data, "print");
 
   const [kind, setKind] = useState<"all" | Posting["kind"]>("all");
-  const [state, setState] = useState<"to_assess" | "assessed" | "all">("to_assess");
   const [q, setQ] = useState("");
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState(() => lagosDay(new Date()));
@@ -125,18 +117,11 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
     !!to &&
     from <= to &&
     (new Date(to).getTime() - new Date(from).getTime()) / 86_400_000 <= 366;
-  const [assessing, setAssessing] = useState<Posting | null>(null);
+  const [confirming, setConfirming] = useState<Posting | null>(null);
   const [paying, setPaying] = useState<Posting | null>(null);
 
   useRealtimeInvalidate(
-    [
-      "stock_dispatches",
-      "sales",
-      "payments_received",
-      "rep_remittances",
-      "chairmans_gifts",
-      "posting_assessments",
-    ],
+    ["stock_dispatches", "sales", "payments_received", "rep_remittances", "chairmans_gifts"],
     [["acct-postings"], ["pending-attention"]],
   );
 
@@ -174,31 +159,20 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   });
 
   const all = useMemo(() => postings.data ?? [], [postings.data]);
-  // Still waiting on Accounts: any posting not yet confirmed. A distributor
-  // sale is posted (stock out) when the Warehouse saves it (20261029140000);
-  // an older one may still be pending.
-  // The shop's postings are listed for the record only: they're settled on
-  // Retail cash-up, never confirmed here.
-  const waiting = (p: Posting) =>
-    p.kind === "retail"
-      ? false
-      : p.posting_kind === "sale"
-        ? p.status === "pending_approval" ||
-          (p.status === "posted" && !p.assessed_at && new Date(p.at) >= POSTED_AT_ONCE_FROM)
-        : !p.assessed_at && p.status !== "reversed";
-  const toAssess = all.filter(waiting);
+  // Not posted yet (see above): the goods are still in stock.
+  const pending = (p: Posting) => p.posting_kind === "sale" && p.status === "pending_approval";
+  const notPosted = all.filter(pending);
   const shown = useMemo(() => {
     const key = q.trim().toLowerCase();
     return all.filter(
       (p) =>
         (kind === "all" || p.kind === kind) &&
-        (state === "all" || (state === "assessed" ? !waiting(p) : waiting(p))) &&
         (!key ||
           p.reference.toLowerCase().includes(key) ||
           p.party.toLowerCase().includes(key) ||
           (p.items ?? "").toLowerCase().includes(key)),
     );
-  }, [all, kind, state, q]);
+  }, [all, kind, q]);
 
   const payable = (p: Posting) =>
     p.posting_kind === "gift" || p.kind === "retail"
@@ -221,11 +195,17 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="To confirm" value={String(toAssess.length)} warn={toAssess.length > 0} />
         <Stat
-          label="Value to confirm"
+          label={notPosted.length ? `Postings (${notPosted.length} not posted yet)` : "Postings"}
+          value={String(shown.length)}
+          warn={notPosted.length > 0}
+        />
+        <Stat
+          label="Value of postings"
           value={money(
-            toAssess.reduce((t, p) => t + Number(p.value), 0),
+            shown
+              .filter((p) => !["rejected", "cancelled", "reversed"].includes(p.status))
+              .reduce((t, p) => t + Number(p.value), 0),
             currency,
           )}
         />
@@ -245,8 +225,8 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
           <div>
             <CardTitle>Postings from the Warehouse</CardTitle>
             <p className="text-sm text-muted-foreground">
-              Goods posted to marketers and distributors. Confirm each one and print its receipt,
-              then enter the payment against it. Chairman's gifts are reviewed for the record only.
+              Goods posted to marketers and distributors. Print the invoice and enter the payment
+              against it; nothing needs confirming. Chairman's gifts are listed for the record.
               Postings to the Company Retail Shop are listed for the record; they are settled on{" "}
               <Link to="/accountant" search={{ tab: "retail-daily" }} className="underline">
                 Retail cash-up
@@ -272,16 +252,6 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
               min={from || undefined}
               onChange={(e) => setTo(e.target.value)}
             />
-            <Select value={state} onValueChange={(v) => setState(v as typeof state)}>
-              <SelectTrigger className="w-36">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="to_assess">To confirm</SelectItem>
-                <SelectItem value="assessed">Confirmed</SelectItem>
-                <SelectItem value="all">All</SelectItem>
-              </SelectContent>
-            </Select>
             <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
               <SelectTrigger className="w-36">
                 <SelectValue />
@@ -318,7 +288,6 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
                 <TableHead className="text-right">Paid</TableHead>
                 <TableHead className="text-right">Balance</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Assessment</TableHead>
                 <TableHead></TableHead>
               </TableRow>
             </TableHeader>
@@ -346,39 +315,19 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
                       {p.status.replace(/_/g, " ")}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-xs">
-                    {p.assessed_at ? (
-                      <span title={p.assessment_remarks ?? undefined}>
-                        <Badge variant="secondary" className="gap-1">
-                          <CheckCircle2 className="h-3 w-3" />{" "}
-                          {p.posting_kind === "gift" ? "Reviewed" : "Confirmed"}
-                        </Badge>
-                        <div className="mt-1 text-muted-foreground">
-                          {p.assessed_by ?? "—"} · {new Date(p.assessed_at).toLocaleDateString()}
-                        </div>
-                      </span>
-                    ) : (
-                      <Badge variant="outline">To confirm</Badge>
-                    )}
-                  </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      {(p.posting_kind === "sale" && p.status === "pending_approval"
-                        ? canConfirmSale
-                        : canAssess &&
-                          p.kind !== "retail" &&
-                          !p.assessed_at &&
-                          p.status !== "reversed") && (
-                        <Button size="sm" variant="outline" onClick={() => setAssessing(p)}>
-                          {p.posting_kind === "gift" ? "Review" : "Confirm"}
+                      {pending(p) && canPayInvoice && (
+                        <Button size="sm" variant="outline" onClick={() => setConfirming(p)}>
+                          Confirm
                         </Button>
                       )}
                       {p.posting_kind !== "gift" && (
                         <Button
                           size="icon"
                           variant="ghost"
-                          title="Print receipt"
-                          aria-label="Print receipt"
+                          title="Print invoice"
+                          aria-label="Print invoice"
                           onClick={() => void printReceipt(p)}
                         >
                           <Printer className="h-4 w-4" />
@@ -399,14 +348,12 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
               ))}
               {shown.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={11} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
                     {postings.isLoading
                       ? "Loading…"
                       : postings.isError
                         ? "Postings aren't available yet."
-                        : state === "to_assess"
-                          ? "Nothing waiting to be confirmed."
-                          : "No postings."}
+                        : "No postings."}
                   </TableCell>
                 </TableRow>
               )}
@@ -415,25 +362,20 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
         </CardContent>
       </Card>
 
-      <Dialog open={!!assessing} onOpenChange={(v) => !v && setAssessing(null)}>
-        {assessing && (
-          <AssessDialog
-            posting={assessing}
+      <Dialog open={!!confirming} onOpenChange={(v) => !v && setConfirming(null)}>
+        {confirming && (
+          <ConfirmDialog
+            posting={confirming}
             currency={currency}
             factoryId={factoryId}
             onDone={(payNext) => {
-              const p = assessing;
-              setAssessing(null);
               // A confirmed sale is posted now, so it can take payment.
-              const next = p.posting_kind === "sale" ? { ...p, status: "posted" } : p;
+              const next = { ...confirming, status: "posted" };
+              setConfirming(null);
               if (payNext && payable(next)) setPaying(next);
             }}
-            onPrint={() => printReceipt(assessing)}
-            canPay={
-              assessing.posting_kind === "sale" && assessing.status === "pending_approval"
-                ? canPayInvoice && Number(assessing.value) > Number(assessing.paid ?? 0)
-                : payable(assessing)
-            }
+            onPrint={() => printReceipt(confirming)}
+            canPay={canPayInvoice && Number(confirming.value) > Number(confirming.paid ?? 0)}
           />
         )}
       </Dialog>
@@ -470,11 +412,9 @@ export function PostingsTab({ factoryId, currency }: { factoryId: string; curren
   );
 }
 
-// Confirm a posting. A distributor sale still pending is posted now
-// (confirm_warehouse_posting) or rejected with a reason; any other posting is
-// marked checked (assess_posting). Either way the receipt can print straight
-// after, and payment can follow.
-function AssessDialog({
+// An old distributor sale still pending: post it (confirm_warehouse_posting) or
+// reject it with a reason. The receipt can print straight after.
+function ConfirmDialog({
   posting: p,
   currency,
   factoryId,
@@ -491,41 +431,25 @@ function AssessDialog({
 }) {
   const qc = useQueryClient();
   const [remarks, setRemarks] = useState("");
-  const [print, setPrint] = useState(p.posting_kind !== "gift");
-  const pendingSale = p.posting_kind === "sale" && p.status === "pending_approval";
+  const [print, setPrint] = useState(true);
 
   const refresh = () => {
     for (const key of ["acct-postings", "pending-attention", "sales-list", "acct-sales"])
       qc.invalidateQueries({ queryKey: [key] });
   };
 
-  const assess = useMutation({
+  const confirm = useMutation({
     mutationFn: async (payNext: boolean) => {
-      if (pendingSale) {
-        const { error } = await supabase.rpc(
-          "confirm_warehouse_posting" as never,
-          { p_id: p.posting_id, p_comment: remarks || null } as never,
-        );
-        if (error) throw error;
-        return { id: p.posting_id, payNext };
-      }
-      const { data, error } = await supabase.rpc(
-        "assess_posting" as never,
-        { p_kind: p.posting_kind, p_id: p.posting_id, p_remarks: remarks || null } as never,
+      const { error } = await supabase.rpc(
+        "confirm_warehouse_posting" as never,
+        { p_id: p.posting_id, p_comment: remarks || null } as never,
       );
       if (error) throw error;
-      return { id: data as unknown as string, payNext };
+      return payNext;
     },
-    onSuccess: ({ id, payNext }) => {
-      toast.success(
-        pendingSale ? `${p.reference} confirmed and posted` : `${p.reference} confirmed`,
-      );
-      logAudit({
-        action: pendingSale ? "approve" : "update",
-        entity: pendingSale ? "sales" : "posting_assessments",
-        entityId: id,
-        factoryId,
-      });
+    onSuccess: (payNext) => {
+      toast.success(`${p.reference} confirmed and posted`);
+      logAudit({ action: "approve", entity: "sales", entityId: p.posting_id, factoryId });
       refresh();
       if (print) onPrint();
       onDone(payNext);
@@ -550,14 +474,12 @@ function AssessDialog({
     },
     onError: (e: Error) => toast.error(e.message),
   });
-  const busy = assess.isPending || reject.isPending;
+  const busy = confirm.isPending || reject.isPending;
 
   return (
     <DialogContent className="max-w-md">
       <DialogHeader>
-        <DialogTitle>
-          {p.posting_kind === "gift" ? "Review" : "Confirm"} {p.reference}
-        </DialogTitle>
+        <DialogTitle>Confirm {p.reference}</DialogTitle>
       </DialogHeader>
       <div className="grid gap-3 text-sm">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
@@ -582,40 +504,34 @@ function AssessDialog({
           <dt className="text-muted-foreground">Status</dt>
           <dd className="capitalize">{p.status.replace(/_/g, " ")}</dd>
         </dl>
-        {pendingSale && (
-          <p className="rounded-md border bg-muted/40 p-2 text-xs text-muted-foreground">
-            Confirming posts the sale: the goods leave Warehouse stock and the invoice goes on the
-            distributor's account.
-          </p>
-        )}
+        <p className="rounded-md border bg-muted/40 p-2 text-xs text-muted-foreground">
+          Confirming posts the sale: the goods leave Warehouse stock and the invoice goes on the
+          distributor's account.
+        </p>
         <div>
-          <Label>{pendingSale ? "Remarks (required to reject)" : "Remarks (optional)"}</Label>
+          <Label>Remarks (required to reject)</Label>
           <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} />
         </div>
-        {p.posting_kind !== "gift" && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} />
-            Print the receipt after confirming
-          </label>
-        )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} />
+          Print the receipt after confirming
+        </label>
       </div>
       <DialogFooter className="gap-2">
-        {pendingSale && (
-          <Button
-            variant="outline"
-            className="gap-1 text-destructive"
-            disabled={busy}
-            onClick={() => reject.mutate()}
-          >
-            <X className="h-4 w-4" /> Reject
-          </Button>
-        )}
-        <Button variant="outline" disabled={busy} onClick={() => assess.mutate(false)}>
-          {p.posting_kind === "gift" ? "Review & record" : "Confirm"}
+        <Button
+          variant="outline"
+          className="gap-1 text-destructive"
+          disabled={busy}
+          onClick={() => reject.mutate()}
+        >
+          <X className="h-4 w-4" /> Reject
+        </Button>
+        <Button variant="outline" disabled={busy} onClick={() => confirm.mutate(false)}>
+          Confirm
         </Button>
         {canPay && (
-          <Button disabled={busy} onClick={() => assess.mutate(true)}>
-            {assess.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          <Button disabled={busy} onClick={() => confirm.mutate(true)}>
+            {confirm.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Confirm &amp; enter payment
           </Button>
         )}
