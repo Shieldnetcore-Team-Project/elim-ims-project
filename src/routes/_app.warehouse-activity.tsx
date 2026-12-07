@@ -8,6 +8,7 @@ import {
   CorrectDispatchPostingDialog,
   CorrectDistributorPostingDialog,
 } from "@/components/warehouse/correct-posting";
+import { CorrectGiftDialog } from "@/components/warehouse/correct-gift";
 import { RequireAccess } from "@/components/layout/require-access";
 import { SectionTabs } from "@/components/layout/section-tabs";
 import { supabase } from "@/integrations/supabase/client";
@@ -95,7 +96,8 @@ function WarehouseActivityPage() {
     (a.status === "posted" || a.status === "corrected") &&
     (a.kind === "distributor"
       ? perms.canWrite("sales")
-      : (a.kind === "marketer" || a.kind === "retail") && perms.can("distribution", "create"));
+      : (a.kind === "marketer" || a.kind === "retail" || a.kind === "gift") &&
+        perms.can("distribution", "create"));
   const [correcting, setCorrecting] = useState<Activity | null>(null);
   const today = lagosToday();
   const [from, setFrom] = useState(today);
@@ -112,6 +114,7 @@ function WarehouseActivityPage() {
       "rep_returns",
       "sales_returns",
       "jug_returns",
+      "chairmans_gifts",
     ],
     [["warehouse-activity-log"]],
   );
@@ -391,6 +394,13 @@ function WarehouseActivityPage() {
           <CorrectDispatchPostingDialog
             factoryId={factoryId}
             dispatchNumber={correcting.reference}
+            onDone={() => setCorrecting(null)}
+          />
+        )}
+        {correcting?.kind === "gift" && (
+          <CorrectGiftDialog
+            factoryId={factoryId}
+            giftNumber={correcting.reference}
             onDone={() => setCorrecting(null)}
           />
         )}

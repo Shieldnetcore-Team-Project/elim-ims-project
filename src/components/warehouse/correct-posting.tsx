@@ -47,7 +47,7 @@ type Line = {
   unit_price: number;
   jar_mode?: SaleJarMode | null;
 };
-type Product = {
+export type Product = {
   id: string;
   name: string;
   unit: string;
@@ -73,7 +73,7 @@ type Dispatch = {
   }[];
 };
 
-function useFinishedProducts(factoryId: string) {
+export function useFinishedProducts(factoryId: string) {
   return useQuery({
     queryKey: ["correct-posting-products", factoryId],
     queryFn: async () => {
