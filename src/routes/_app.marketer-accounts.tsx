@@ -1,9 +1,4 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  MarketerTierSelect,
-  useCanSetMarketerTier,
-  useMarketerTiers,
-} from "@/components/accounting/marketer-tier-select";
 import { useMemo, useState } from "react";
 import { SectionTabs } from "@/components/layout/section-tabs";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
@@ -56,9 +51,6 @@ function MarketerAccountsPage() {
   // Marketer accounts are Accounts' only (2026-11-02): not the Warehouse.
   const canAll = perms.canSeeMoney;
   const dir = useMarketerDirectory(canAll ? factoryId : undefined);
-  // Commission status A / B / C per marketer (2026-12-03).
-  const tiers = useMarketerTiers(canAll ? factoryId : undefined);
-  const canSetTier = useCanSetMarketerTier();
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   // Add a marketer from here (user, 2026-12-03): the same form as before
@@ -202,8 +194,6 @@ function MarketerAccountsPage() {
             onDone={() => {
               setAdding(false);
               void qc.invalidateQueries({ queryKey: ["mkt-directory"] });
-              void qc.invalidateQueries({ queryKey: ["marketer-tiers"] });
-              void qc.invalidateQueries({ queryKey: ["commission-reps"] });
               void qc.invalidateQueries({ queryKey: ["dist-reps"] });
             }}
           />
@@ -238,7 +228,6 @@ function MarketerAccountsPage() {
               <TableRow>
                 <TableHead>Marketer</TableHead>
                 <TableHead>Territory</TableHead>
-                <TableHead>Commission status</TableHead>
                 <TableHead className="text-right">Customers</TableHead>
                 {showMoney && (
                   <>
@@ -280,18 +269,6 @@ function MarketerAccountsPage() {
                     </div>
                   </TableCell>
                   <TableCell>{r.territory ?? "—"}</TableCell>
-                  <TableCell>
-                    {r.kind === "outlet" ? (
-                      "—"
-                    ) : (
-                      <MarketerTierSelect
-                        repId={r.id}
-                        name={r.full_name}
-                        tier={tiers.data?.get(r.id)}
-                        canSet={canSetTier}
-                      />
-                    )}
-                  </TableCell>
                   <TableCell className="text-right">{r.customers}</TableCell>
                   {showMoney && (
                     <>
@@ -317,7 +294,7 @@ function MarketerAccountsPage() {
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={showMoney ? 11 : 6}
+                    colSpan={showMoney ? 10 : 5}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {dir.isLoading ? (

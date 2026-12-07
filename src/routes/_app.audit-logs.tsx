@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useFactoryId } from "@/lib/use-factory";
 import { RequireAccess } from "@/components/layout/require-access";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -102,6 +103,7 @@ const actionTone: Record<string, "default" | "secondary" | "outline" | "destruct
 };
 
 export function AuditLogsPage() {
+  const { data: factoryId } = useFactoryId();
   const [q, setQ] = useState("");
   const [actionFilter, setActionFilter] = useState("all");
   const [detail, setDetail] = useState<LogRow | null>(null);
@@ -110,13 +112,19 @@ export function AuditLogsPage() {
   const [to, setTo] = useState("");
 
   const logs = useQuery({
-    queryKey: ["audit-logs", scope, from, to],
+    queryKey: ["audit-logs", scope, from, to, factoryId],
+    enabled: !!factoryId,
     queryFn: async () => {
       let query = supabase
         .from("audit_logs")
         .select("*")
         .order("created_at", { ascending: false })
         .limit(500);
+      // Maintenance is kept per factory (user, 2026-12-07): the other
+      // factory's maintenance and vehicle entries are not listed here.
+      query = query.or(
+        `factory_id.eq.${factoryId},factory_id.is.null,and(action.not.like.*maintenance*,or(entity.is.null,and(entity.not.like.maintenance*,entity.not.in.(vehicles,drivers))))`,
+      );
       if (scope === "customers") {
         query = query.or(
           `action.in.(${CUSTOMER_ACCOUNT_ACTIONS.join(",")}),entity.eq.customer_statement`,

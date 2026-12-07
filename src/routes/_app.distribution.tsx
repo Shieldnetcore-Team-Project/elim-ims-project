@@ -1,10 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import {
-  MarketerTierSelect,
-  useCanSetMarketerTier,
-  useMarketerTiers,
-} from "@/components/accounting/marketer-tier-select";
-import { MARKETER_TIERS, tierText, type MarketerTier } from "@/lib/marketer-tiers";
+import { COMMISSION_RULE, type MarketerTier } from "@/lib/marketer-tiers";
 import { Fragment, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -131,7 +126,6 @@ export type Rep = {
   status: string;
   employee_id: string | null;
   remarks: string | null;
-  commission_tier?: MarketerTier | null;
   // 'rep' is a field sales rep; 'outlet' is the company's own retail outlet.
   // Both hold stock dispatched from the Warehouse and sell from it.
   kind: "rep" | "outlet";
@@ -228,35 +222,11 @@ export function RepsTab({
   // (user, 2026-11-08) without Distribution edit rights: update_rep_details.
   const canEditDetails = !canEdit && perms.canView("finance");
   const canDelete = perms.canDelete("distribution");
-  // Commission status A / B / C (set_marketer_commission_tier, 20261203180000).
-  const canSetTier =
-    canEdit ||
-    perms.canApprove("distribution") ||
-    perms.canWrite("payments") ||
-    perms.canWrite("debts") ||
-    perms.canPost("finance");
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["dist-reps"] });
     void qc.invalidateQueries({ queryKey: ["marketer-tier-commission"] });
   };
-
-  const setTier = useMutation({
-    mutationFn: async ({ rep, tier }: { rep: Rep; tier: MarketerTier }) => {
-      const { error } = await supabase.rpc(
-        "set_marketer_commission_tier" as never,
-        { p_rep: rep.id, p_tier: tier } as never,
-      );
-      if (error) throw error;
-      return { rep, tier };
-    },
-    onSuccess: ({ rep, tier }) => {
-      toast.success(`${rep.full_name}: Status ${tier}`);
-      refresh();
-      void qc.invalidateQueries({ queryKey: ["remittance-commission"] });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const del = useMutation({
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
@@ -296,7 +266,6 @@ export function RepsTab({
               <TableHead>Type</TableHead>
               <TableHead>Phone</TableHead>
               <TableHead>Address</TableHead>
-              <TableHead>Commission tier</TableHead>
               <TableHead>Status</TableHead>
               <TableHead></TableHead>
             </TableRow>
@@ -319,35 +288,6 @@ export function RepsTab({
                 <TableCell>{r.phone ?? "—"}</TableCell>
                 <TableCell className="max-w-[220px] truncate" title={r.address ?? ""}>
                   {r.address ?? "—"}
-                </TableCell>
-                <TableCell>
-                  {r.kind !== "rep" ? (
-                    "—"
-                  ) : canSetTier ? (
-                    // Set the status straight from the list (2026-12-03).
-                    <div onClick={(e) => e.stopPropagation()}>
-                      <Select
-                        value={r.commission_tier ?? ""}
-                        onValueChange={(v) => setTier.mutate({ rep: r, tier: v as MarketerTier })}
-                        disabled={setTier.isPending}
-                      >
-                        <SelectTrigger className="h-8 w-32">
-                          <SelectValue placeholder="Unassigned" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {MARKETER_TIERS.map((t) => (
-                            <SelectItem key={t.tier} value={t.tier}>
-                              {tierText(t)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : r.commission_tier ? (
-                    <Badge variant="outline">Status {r.commission_tier}</Badge>
-                  ) : (
-                    <span className="text-muted-foreground">Unassigned</span>
-                  )}
                 </TableCell>
                 <TableCell>
                   <Badge variant={r.status === "active" ? "secondary" : "outline"}>
@@ -385,7 +325,7 @@ export function RepsTab({
             ))}
             {reps.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   No sales reps or outlets yet.
                 </TableCell>
               </TableRow>
@@ -444,7 +384,6 @@ export function RepDialog({
   const [status, setStatus] = useState(rep?.status ?? "active");
   const [remarks, setRemarks] = useState(rep?.remarks ?? "");
   const [kind, setKind] = useState<Rep["kind"]>(rep?.kind ?? "rep");
-  const [commissionTier, setCommissionTier] = useState(rep?.commission_tier ?? "");
 
   const save = useMutation({
     mutationFn: async () => {
@@ -470,14 +409,10 @@ export function RepDialog({
         status,
         kind,
         remarks: remarks.trim() || null,
-        commission_tier: kind === "rep" ? commissionTier || null : null,
         // Only sent when filled, so saving still works before the address
         // column is added (20261108100000).
         ...(address.trim() || rep?.address ? { address: address.trim() || null } : {}),
       };
-      if (kind === "rep" && !commissionTier) {
-        throw new Error("Choose a commission status for this marketer");
-      }
       if (rep) {
         const { error } = await supabase.from("sales_reps").update(body).eq("id", rep.id);
         if (error) throw error;
@@ -551,23 +486,6 @@ export function RepDialog({
             </SelectContent>
           </Select>
         </div>
-        {kind === "rep" && !detailsOnly && (
-          <div>
-            <Label>Commission status</Label>
-            <Select value={commissionTier} onValueChange={setCommissionTier}>
-              <SelectTrigger>
-                <SelectValue placeholder="Choose Status A, B or C" />
-              </SelectTrigger>
-              <SelectContent>
-                {MARKETER_TIERS.map((t) => (
-                  <SelectItem key={t.tier} value={t.tier}>
-                    {tierText(t)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
         <div>
           <Label>Remarks</Label>
           <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} />
@@ -2723,10 +2641,6 @@ export function AccountsTab({
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const selectedRep = reps.find((rep) => rep.id === repId);
-  // Commission status A / B / C per marketer (2026-12-03).
-  const tiers = useMarketerTiers(factoryId);
-  const canSetTier = useCanSetMarketerTier();
-  const marketers = reps.filter((r) => r.kind === "rep" && r.status === "active");
 
   return (
     <div className="space-y-4">
@@ -2747,17 +2661,6 @@ export function AccountsTab({
               </SelectContent>
             </Select>
           </div>
-          {selectedRep?.kind === "rep" && (
-            <div>
-              <Label>Commission status</Label>
-              <MarketerTierSelect
-                repId={selectedRep.id}
-                name={selectedRep.full_name}
-                tier={tiers.data?.get(selectedRep.id)}
-                canSet={canSetTier}
-              />
-            </div>
-          )}
           <div>
             <Label>From</Label>
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -2802,35 +2705,6 @@ export function AccountsTab({
           <CardContent className="pt-6 text-sm text-muted-foreground">
             Select a marketer or outlet above to view its account details, transactions, customers,
             and customer statement printouts.
-          </CardContent>
-        </Card>
-      )}
-
-      {!selectedRep && marketers.length > 0 && (
-        <Card className="rounded-2xl">
-          <CardContent className="space-y-3 pt-6">
-            <div>
-              <p className="font-medium">Marketers&apos; commission status</p>
-              <p className="text-xs text-muted-foreground">
-                {MARKETER_TIERS.map((t) => tierText(t)).join(" | ")}
-              </p>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {marketers.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2"
-                >
-                  <span className="text-sm font-medium">{repLabel(r)}</span>
-                  <MarketerTierSelect
-                    repId={r.id}
-                    name={r.full_name}
-                    tier={tiers.data?.get(r.id)}
-                    canSet={canSetTier}
-                  />
-                </div>
-              ))}
-            </div>
           </CardContent>
         </Card>
       )}
@@ -4098,8 +3972,7 @@ function RepPerformanceCard({
         <p className="text-sm text-muted-foreground">
           What this marketer sold from {new Date(pFrom).toLocaleDateString()} to{" "}
           {new Date(pTo).toLocaleDateString()}
-          {!from && !to && " (this month — pick dates above to change)"}. Monthly tier commission
-          requires the full target to be remitted, capped at posted value after returns.
+          {!from && !to && " (this month — pick dates above to change)"}. {COMMISSION_RULE}
         </p>
       </CardHeader>
       <CardContent>
@@ -4119,7 +3992,7 @@ function RepPerformanceCard({
               value={money(Number(r?.net_commission ?? 0))}
             />
             <Stat
-              label="Monthly tier commission due"
+              label="Commission due"
               value={money(tierRows.reduce((total, row) => total + Number(row.commission), 0))}
               tone="ok"
             />
@@ -4152,7 +4025,7 @@ function RepPerformanceCard({
                         year: "numeric",
                       })}
                     </TableCell>
-                    <TableCell>{row.tier ? `Status ${row.tier}` : "Unassigned"}</TableCell>
+                    <TableCell>{row.tier ? `Status ${row.tier}` : "Below Status C"}</TableCell>
                     <TableCell className="text-right">
                       {row.target ? money(Number(row.target)) : "—"}
                     </TableCell>

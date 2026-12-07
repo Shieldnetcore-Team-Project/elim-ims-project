@@ -66,7 +66,7 @@ export function usePendingAttention() {
   const isSuperAdmin = useIsSuperAdmin().data ?? false;
   // Counts are per factory (Kubwa / Lugbe, 2026-11-21): a factory's bell and
   // badges show only its own items, so Lugbe starts empty. Queues with no
-  // factory on their rows (maintenance, customer adjustments, role changes)
+  // factory on their rows (customer adjustments, role changes)
   // belong to Kubwa, where they were all raised.
   const { data: fid } = useFactoryId();
   const isKubwa = useActiveFactoryCode() === "water";
@@ -263,28 +263,26 @@ export function usePendingAttention() {
   );
 
   // Maintenance (permission key 'logistics'): parts issues and requests
-  // waiting on an approver other than whoever raised them.
-  const maintenanceIssues = useCount(
-    "maintenance-issues",
-    isKubwa && canApprove("logistics"),
-    uid,
-    fid,
-    () =>
-      (supabase as any)
-        .from("maintenance_issue_requests")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "pending_approval")
-        .neq("requested_by", uid ?? ""),
+  // waiting on an approver other than whoever raised them, in this factory
+  // only (user, 2026-12-07: Lugbe's showed in Kubwa).
+  const maintenanceIssues = useCount("maintenance-issues", canApprove("logistics"), uid, fid, () =>
+    (supabase as any)
+      .from("maintenance_issue_requests")
+      .select("id", { count: "exact", head: true })
+      .eq("factory_id", f)
+      .eq("status", "pending_approval")
+      .neq("requested_by", uid ?? ""),
   );
   const maintenanceRequests = useCount(
     "maintenance-requests",
-    isKubwa && canApprove("logistics"),
+    canApprove("logistics"),
     uid,
     fid,
     () =>
       (supabase as any)
         .from("maintenance_requests")
         .select("id", { count: "exact", head: true })
+        .eq("factory_id", f)
         .eq("status", "pending_approval")
         .neq("requested_by", uid ?? ""),
   );

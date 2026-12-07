@@ -1,9 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import {
-  MarketerTierSelect,
-  useCanSetMarketerTier,
-} from "@/components/accounting/marketer-tier-select";
-import { MARKETER_TIERS, type MarketerTier } from "@/lib/marketer-tiers";
+import { COMMISSION_RULE, MARKETER_TIERS, type MarketerTier } from "@/lib/marketer-tiers";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Printer } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -35,8 +31,10 @@ import {
 
 // Commission on remittances (user, 2026-12-03; marketer_period_commission,
 // 20261203190000), both factories. Per marketer per month:
-//   achieved   = total remitted in the month x 100 / the status target
-//                (A 22,000,000, B 11,000,000, C 5,500,000; no status 22,000,000)
+//   achieved   = total cash remitted in the month (remittances + recovery,
+//                20261207100000) x 100 / the target of the status reached
+//   status     = nobody is assigned one (user, 2026-12-07): the highest of
+//                C 5,500,000, B 11,000,000, A 22,000,000 at least 50% reached
 //   band       = 50-59.99% -> 50% ... 100%+ -> 100%, below 50% nothing
 //   commission = the status commission (A 200,000, B 100,000, C 45,000) x band
 // Opening a marketer shows their month on the office's commission sheet
@@ -54,17 +52,13 @@ type Row = {
   posted: number;
   returned: number;
   target: number;
+  // Remittances + recovery; recovery is absent until 20261207100000 is run.
   remitted: number;
+  recovery?: number;
   achievement: number | null;
   band: number;
   full_commission: number;
   commission: number;
-};
-type Rep = {
-  id: string;
-  full_name: string;
-  code: string | null;
-  commission_tier: MarketerTier | null;
 };
 type Remittance = {
   id: string;
@@ -159,7 +153,6 @@ export function RemittanceCommission({
   to: string;
 }) {
   const settings = useFactorySettings(factoryId);
-  const canSetTier = useCanSetMarketerTier();
   useRealtimeInvalidate(
     [
       "stock_dispatches",
@@ -169,7 +162,7 @@ export function RemittanceCommission({
       "sales",
       "payments_received",
     ],
-    [["remittance-commission"], ["commission-reps"], ["commission-remittances"]],
+    [["remittance-commission"], ["commission-remittances"]],
   );
   const valid = !!factoryId && !!from && !!to && from <= to;
 
@@ -195,6 +188,7 @@ export function RemittanceCommission({
         returned: n(r.returned),
         target: n(r.target),
         remitted: n(r.remitted),
+        recovery: r.recovery == null ? undefined : n(r.recovery),
         achievement: r.achievement == null ? null : n(r.achievement),
         band: n(r.band),
         full_commission: n(r.full_commission),
@@ -259,21 +253,6 @@ export function RemittanceCommission({
       return byRep;
     },
   });
-  const reps = useQuery({
-    queryKey: ["commission-reps", factoryId],
-    enabled: !!factoryId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("sales_reps")
-        .select("id,full_name,code,commission_tier" as never)
-        .eq("factory_id", factoryId)
-        .eq("kind", "rep")
-        .eq("status", "active")
-        .order("full_name");
-      if (error) throw error;
-      return (data ?? []) as unknown as Rep[];
-    },
-  });
 
   const list = rows.data ?? [];
   const allRemits = useMemo(() => remits.data ?? [], [remits.data]);
@@ -289,6 +268,8 @@ export function RemittanceCommission({
   const keyOf = (r: Row) => `${(r.month ?? "").slice(0, 7)}|${r.sales_rep_id}`;
 
   const sum = (k: keyof Row) => list.reduce((t, r) => t + n(r[k]), 0);
+  const withRecovery = list.some((r) => r.recovery != null);
+  const totalWord = withRecovery ? "total cash remitted (cash + recovery)" : "total remitted";
   const pct = (v: number | null) => (v == null ? "—" : `${v.toFixed(2)}%`);
   const who = (r: { marketer: string; code?: string | null }) =>
     r.code ? `${r.marketer} (${r.code})` : r.marketer;
@@ -301,7 +282,7 @@ export function RemittanceCommission({
       : "";
   const dateLabel = (d: string) =>
     new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-GB");
-  const tierLabel = (t?: MarketerTier | null) => (t ? `Status ${t}` : "No status");
+  const tierLabel = (t?: MarketerTier | null) => (t ? `Status ${t}` : "Below Status C");
   // A marketer's commission sheet for one month, within the dates picked.
   const sheetOf = (r: Row) => {
     const first = (r.month ?? from).slice(0, 10);
@@ -353,7 +334,13 @@ export function RemittanceCommission({
         { key: "who", label: "Marketer" },
         { key: "status", label: "Status" },
         { key: "target", label: "Target" },
-        { key: "remitted", label: "Remitted" },
+        ...(withRecovery
+          ? [
+              { key: "cash", label: "Cash" },
+              { key: "recovery", label: "Recovery" },
+            ]
+          : []),
+        { key: "remitted", label: withRecovery ? "Total cash remitted" : "Remitted" },
         { key: "ach", label: "Achieved" },
         { key: "band", label: "Band" },
         { key: "commission", label: "Commission due" },
@@ -364,6 +351,8 @@ export function RemittanceCommission({
           who: who(r),
           status: tierLabel(r.tier),
           target: money(r.target),
+          cash: money(r.remitted - n(r.recovery)),
+          recovery: money(n(r.recovery)),
           remitted: money(r.remitted),
           ach: pct(r.achievement),
           band: `${r.band}%`,
@@ -374,6 +363,8 @@ export function RemittanceCommission({
           who: "",
           status: "",
           target: "",
+          cash: money(sum("remitted") - sum("recovery")),
+          recovery: money(sum("recovery")),
           remitted: money(sum("remitted")),
           ach: "",
           band: "",
@@ -383,7 +374,8 @@ export function RemittanceCommission({
       "print",
       settings.data,
       [
-        "Per marketer per month: achieved = total remitted in the month x 100 / status target.",
+        `Per marketer per month: achieved = ${totalWord} in the month x 100 / target of the status reached.`,
+        COMMISSION_RULE,
         `Status targets and commission: ${MARKETER_TIERS.map((t) => `${t.tier} ${money(t.target)} / ${money(t.commission)}`).join("; ")}.`,
         "Commission due = status commission x band (50-59.99% -> 50% ... 100% or more -> 100%; below 50% none).",
       ],
@@ -428,9 +420,10 @@ export function RemittanceCommission({
         <div>
           <CardTitle>Commission on remittances</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Per marketer per month: achieved = total remitted in the month × 100 ÷ the status
-            target. Commission due = the status commission × band (50–59.99% pays 50%, 60–69.99%
-            pays 60% … 100% or more pays 100%; below 50% pays nothing). Status{" "}
+            Per marketer per month: achieved = {totalWord} in the month × 100 ÷ the target of the
+            status reached. {COMMISSION_RULE}
+            Commission due = the status commission × band (50–59.99% pays 50%, 60–69.99% pays 60% …
+            100% or more pays 100%; below 50% pays nothing). Status{" "}
             {MARKETER_TIERS.map((t, i) => (
               <span key={t.tier}>
                 {i > 0 && " · "}
@@ -461,23 +454,6 @@ export function RemittanceCommission({
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* Each marketer's status. */}
-        <div className="flex flex-wrap gap-2">
-          {(reps.data ?? []).map((r) => (
-            <div key={r.id} className="flex items-center gap-2 rounded-lg border px-2 py-1">
-              <span className="text-sm font-medium">
-                {r.code ? `${r.full_name} (${r.code})` : r.full_name}
-              </span>
-              <MarketerTierSelect
-                repId={r.id}
-                name={r.full_name}
-                tier={r.commission_tier}
-                canSet={canSetTier}
-              />
-            </div>
-          ))}
-        </div>
-
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
@@ -488,7 +464,9 @@ export function RemittanceCommission({
                 <TableHead className="text-right">Posted</TableHead>
                 <TableHead className="text-right">Returned</TableHead>
                 <TableHead className="text-right">Target</TableHead>
-                <TableHead className="text-right">Remitted</TableHead>
+                <TableHead className="text-right">
+                  {withRecovery ? "Total cash remitted" : "Remitted"}
+                </TableHead>
                 <TableHead className="text-right">Achieved</TableHead>
                 <TableHead className="text-right">Band</TableHead>
                 <TableHead className="text-right">Commission due</TableHead>
@@ -524,16 +502,18 @@ export function RemittanceCommission({
                       <TableCell className="text-right">{money(r.posted)}</TableCell>
                       <TableCell className="text-right">{money(r.returned)}</TableCell>
                       <TableCell className="text-right">{money(r.target)}</TableCell>
-                      <TableCell className="text-right">{money(r.remitted)}</TableCell>
+                      <TableCell className="text-right">
+                        {money(r.remitted)}
+                        {n(r.recovery) > 0 && (
+                          <div className="text-xs text-muted-foreground">
+                            incl. recovery {money(n(r.recovery))}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right">{pct(r.achievement)}</TableCell>
                       <TableCell className="text-right">{num(r.band)}%</TableCell>
                       <TableCell className="text-right font-semibold">
                         {money(r.commission)}
-                        {!r.tier && (
-                          <div className="text-xs font-normal text-muted-foreground">
-                            choose a status
-                          </div>
-                        )}
                       </TableCell>
                     </TableRow>
                     {isOpen && (

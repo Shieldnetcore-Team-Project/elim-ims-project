@@ -15,6 +15,10 @@ INSERT INTO user_roles(user_id, role, factory_id) VALUES
   ('a0000000-0000-0000-0000-0000000000c3', 'chairman', NULL)
 ON CONFLICT DO NOTHING;
 
+-- Their home factory (maintenance is per factory, 20261207110000).
+INSERT INTO profiles(id, email) SELECT id, email FROM auth.users WHERE email LIKE '%@cr' ON CONFLICT DO NOTHING;
+UPDATE profiles SET active_factory_id = 'fa000000-0000-0000-0000-0000000000c1' WHERE id IN (SELECT id FROM auth.users WHERE email LIKE '%@cr');
+
 CREATE OR REPLACE FUNCTION pg_temp.check(p_ok boolean, p_msg text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF p_ok IS NOT TRUE THEN RAISE EXCEPTION 'ASSERTION FAILED: %', p_msg; END IF; END;
 $$;

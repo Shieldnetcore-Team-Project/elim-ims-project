@@ -187,7 +187,7 @@ type VehicleRow = {
   registration_expiry_date: string | null;
   insurance_expiry_date: string | null;
   status: string;
-  // Lugbe Vehicle/Drivers (20261206140000)
+  // Vehicle/Drivers (20261206140000): Lugbe, and Kubwa from 2026-12-07
   vehicle_name?: string | null;
   driver_name?: string | null;
   marketer_name?: string | null;
@@ -511,15 +511,10 @@ function MaintenancePage() {
     registration_expiry_date: vForm.registration_expiry_date || null,
     insurance_expiry_date: vForm.insurance_expiry_date || null,
     status: vForm.status,
-    // Driver profile fields exist for Lugbe's Vehicle/Drivers only.
-    ...(isLugbe
-      ? {
-          vehicle_name: vForm.vehicle_name.trim() || null,
-          driver_name: vForm.driver_name.trim().toUpperCase() || null,
-          marketer_name: vForm.marketer_name.trim().toUpperCase() || null,
-          remarks: vForm.remarks.trim() || null,
-        }
-      : {}),
+    vehicle_name: vForm.vehicle_name.trim() || null,
+    driver_name: vForm.driver_name.trim().toUpperCase() || null,
+    marketer_name: vForm.marketer_name.trim().toUpperCase() || null,
+    remarks: vForm.remarks.trim() || null,
   });
 
   const addVehicle = useMutation({
@@ -659,7 +654,7 @@ function MaintenancePage() {
             )}
           </TabsTrigger>
           <TabsTrigger value="vehicles">
-            <Truck className="mr-1.5 h-4 w-4" /> {isLugbe ? "Vehicle/Drivers" : "Vehicles"}
+            <Truck className="mr-1.5 h-4 w-4" /> Vehicle/Drivers
           </TabsTrigger>
           <TabsTrigger value="expenses">
             <Wallet className="mr-1.5 h-4 w-4" /> Expenses
@@ -864,20 +859,16 @@ function MaintenancePage() {
                   <TableRow>
                     <TableHead>ID</TableHead>
                     <TableHead>Plate</TableHead>
-                    {isLugbe && (
-                      <>
-                        <TableHead>Vehicle</TableHead>
-                        <TableHead>Driver</TableHead>
-                        <TableHead>Marketer</TableHead>
-                        <TableHead>Remarks</TableHead>
-                      </>
-                    )}
+                    <TableHead>Vehicle</TableHead>
+                    <TableHead>Driver</TableHead>
+                    <TableHead>Marketer</TableHead>
+                    <TableHead>Remarks</TableHead>
                     <TableHead>Brand / Model</TableHead>
                     <TableHead>Type</TableHead>
                     <TableHead>Year</TableHead>
                     <TableHead>Capacity</TableHead>
                     <TableHead>Status</TableHead>
-                    {(write || isLugbe) && <TableHead></TableHead>}
+                    <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -889,14 +880,10 @@ function MaintenancePage() {
                           <RefId id={v.id} />
                         </TableCell>
                         <TableCell className="font-medium">{v.plate_number}</TableCell>
-                        {isLugbe && (
-                          <>
-                            <TableCell>{v.vehicle_name || "—"}</TableCell>
-                            <TableCell>{v.driver_name || "—"}</TableCell>
-                            <TableCell>{v.marketer_name || "—"}</TableCell>
-                            <TableCell>{v.remarks || "—"}</TableCell>
-                          </>
-                        )}
+                        <TableCell>{v.vehicle_name || "—"}</TableCell>
+                        <TableCell>{v.driver_name || "—"}</TableCell>
+                        <TableCell>{v.marketer_name || "—"}</TableCell>
+                        <TableCell>{v.remarks || "—"}</TableCell>
                         <TableCell>{[v.brand, v.model].filter(Boolean).join(" ") || "—"}</TableCell>
                         <TableCell className="capitalize">{v.vehicle_type ?? "—"}</TableCell>
                         <TableCell>{v.year ?? "—"}</TableCell>
@@ -906,70 +893,63 @@ function MaintenancePage() {
                             {v.status}
                           </Badge>
                         </TableCell>
-                        {(write || isLugbe) && (
-                          <TableCell>
-                            <div className="flex justify-end gap-1">
-                              {isLugbe && (
+                        <TableCell>
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setProfileVehicle(v)}
+                            >
+                              Profile
+                            </Button>
+                            {write && (
+                              <>
                                 <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setProfileVehicle(v)}
+                                  variant="ghost"
+                                  size="icon"
+                                  title="Edit"
+                                  onClick={() => {
+                                    setEditingVehicle(v);
+                                    setVForm({
+                                      plate_number: v.plate_number,
+                                      brand: v.brand ?? "",
+                                      model: v.model ?? "",
+                                      vehicle_type: v.vehicle_type ?? "",
+                                      year: v.year != null ? String(v.year) : "",
+                                      color: v.color ?? "",
+                                      capacity: v.capacity ?? "",
+                                      chassis_number: v.chassis_number ?? "",
+                                      engine_number: v.engine_number ?? "",
+                                      registration_expiry_date: v.registration_expiry_date ?? "",
+                                      insurance_expiry_date: v.insurance_expiry_date ?? "",
+                                      status: v.status,
+                                      vehicle_name: v.vehicle_name ?? "",
+                                      driver_name: v.driver_name ?? "",
+                                      marketer_name: v.marketer_name ?? "",
+                                      remarks: v.remarks ?? "",
+                                    });
+                                    setVehicleOpen(true);
+                                  }}
                                 >
-                                  Profile
+                                  <Pencil className="h-4 w-4" />
                                 </Button>
-                              )}
-                              {write && (
-                                <>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    title="Edit"
-                                    onClick={() => {
-                                      setEditingVehicle(v);
-                                      setVForm({
-                                        plate_number: v.plate_number,
-                                        brand: v.brand ?? "",
-                                        model: v.model ?? "",
-                                        vehicle_type: v.vehicle_type ?? "",
-                                        year: v.year != null ? String(v.year) : "",
-                                        color: v.color ?? "",
-                                        capacity: v.capacity ?? "",
-                                        chassis_number: v.chassis_number ?? "",
-                                        engine_number: v.engine_number ?? "",
-                                        registration_expiry_date: v.registration_expiry_date ?? "",
-                                        insurance_expiry_date: v.insurance_expiry_date ?? "",
-                                        status: v.status,
-                                        vehicle_name: v.vehicle_name ?? "",
-                                        driver_name: v.driver_name ?? "",
-                                        marketer_name: v.marketer_name ?? "",
-                                        remarks: v.remarks ?? "",
-                                      });
-                                      setVehicleOpen(true);
-                                    }}
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    title="Remove"
-                                    onClick={() => setDeleteVehicleTarget(v)}
-                                  >
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        )}
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  title="Remove"
+                                  onClick={() => setDeleteVehicleTarget(v)}
+                                >
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </TableCell>
                       </TableRow>
                     ))}
                   {(vehicles.data?.length ?? 0) === 0 && (
                     <TableRow>
-                      <TableCell
-                        colSpan={(write || isLugbe ? 8 : 7) + (isLugbe ? 4 : 0)}
-                        className="text-center text-muted-foreground py-8"
-                      >
+                      <TableCell colSpan={12} className="text-center text-muted-foreground py-8">
                         No vehicles on file.
                       </TableCell>
                     </TableRow>
@@ -978,14 +958,17 @@ function MaintenancePage() {
               </Table>
             </CardContent>
           </Card>
-          {isLugbe && (
-            <VehicleProfileDialog
-              factoryId={factoryId}
-              vehicle={profileVehicle}
-              vehicles={vehicles.data ?? []}
-              onClose={() => setProfileVehicle(null)}
-            />
-          )}
+          <VehicleProfileDialog
+            factoryId={factoryId}
+            vehicle={profileVehicle}
+            vehicles={vehicles.data ?? []}
+            loggedOn={
+              isLugbe
+                ? "Fuel is logged on Fuel & Oil; repairs and other expenses on Bills & Repairs (section: Vehicles)."
+                : "Fuel, engine oil, repairs and other expenses are logged on Vehicle Expenses."
+            }
+            onClose={() => setProfileVehicle(null)}
+          />
         </TabsContent>
       </Tabs>
 
@@ -1484,40 +1467,38 @@ function MaintenancePage() {
             <DialogTitle>{editingVehicle ? "Edit Vehicle" : "Add Vehicle"}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
-            {isLugbe && (
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label>Vehicle name</Label>
-                  <Input
-                    placeholder="e.g. BUS, DYNA, COROLLA"
-                    value={vForm.vehicle_name}
-                    onChange={(e) => setVForm({ ...vForm, vehicle_name: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Driver</Label>
-                  <Input
-                    value={vForm.driver_name}
-                    onChange={(e) => setVForm({ ...vForm, driver_name: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Marketer / assistant</Label>
-                  <Input
-                    value={vForm.marketer_name}
-                    onChange={(e) => setVForm({ ...vForm, marketer_name: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Remarks</Label>
-                  <Input
-                    placeholder="e.g. ON REPAIR, BUCKET WORK"
-                    value={vForm.remarks}
-                    onChange={(e) => setVForm({ ...vForm, remarks: e.target.value })}
-                  />
-                </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Vehicle name</Label>
+                <Input
+                  placeholder="e.g. BUS, DYNA, COROLLA"
+                  value={vForm.vehicle_name}
+                  onChange={(e) => setVForm({ ...vForm, vehicle_name: e.target.value })}
+                />
               </div>
-            )}
+              <div className="space-y-2">
+                <Label>Driver</Label>
+                <Input
+                  value={vForm.driver_name}
+                  onChange={(e) => setVForm({ ...vForm, driver_name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Marketer / assistant</Label>
+                <Input
+                  value={vForm.marketer_name}
+                  onChange={(e) => setVForm({ ...vForm, marketer_name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Remarks</Label>
+                <Input
+                  placeholder="e.g. ON REPAIR, BUCKET WORK"
+                  value={vForm.remarks}
+                  onChange={(e) => setVForm({ ...vForm, remarks: e.target.value })}
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>Plate number</Label>

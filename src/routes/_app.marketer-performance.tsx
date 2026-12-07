@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireAccess } from "@/components/layout/require-access";
+import { COMMISSION_RULE } from "@/lib/marketer-tiers";
 import { RemittanceCommission } from "@/components/accounting/remittance-commission";
 import { SectionTabs } from "@/components/layout/section-tabs";
 import { useMemo, useState } from "react";
@@ -103,7 +104,15 @@ function PerformancePage() {
         : "";
 
   useRealtimeInvalidate(
-    ["sales", "sales_returns", "rep_remittances", "stock_dispatches", "rep_returns", "sales_reps"],
+    [
+      "sales",
+      "sales_returns",
+      "rep_remittances",
+      "payments_received",
+      "stock_dispatches",
+      "rep_returns",
+      "sales_reps",
+    ],
     [["marketer-performance"], ["marketer-tier-commission"], ["marketer-remittance-activity"]],
   );
 
@@ -209,8 +218,7 @@ function PerformancePage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Performance &amp; Commission</h1>
           <p className="text-sm text-muted-foreground">
-            Monthly target commissions are paid in full when the assigned target is remitted, capped
-            at posted value after returns. Daily remittance commission is shown separately.
+            {COMMISSION_RULE}
             Remittance figures and receipts below are pulled from each marketer&apos;s account
             ledger. Previously earned per-unit commission remains listed as a historical balance.
           </p>
@@ -368,10 +376,9 @@ function PerformancePage() {
         <CardHeader>
           <CardTitle>Monthly tier commission</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Each calendar month touched by the selected date range is evaluated in full. Eligible
-            value is remittances capped at posted value after returns; the full commission is paid
-            once the marketer reaches their status target: Status A ₦22,000,000 (₦200,000), Status B
-            ₦11,000,000 (₦100,000), Status C ₦5,500,000 (₦45,000).
+            Each calendar month touched by the selected dates, counted in full. {COMMISSION_RULE} At
+            100%: Status A ₦200,000, Status B ₦100,000, Status C ₦45,000; from 50% the same
+            percentage band of it.
           </p>
         </CardHeader>
         <CardContent className="overflow-x-auto">
@@ -411,7 +418,7 @@ function PerformancePage() {
                   </TableCell>
                   <TableCell className="font-medium">{r.marketer}</TableCell>
                   <TableCell>
-                    {r.tier ? <Badge variant="outline">Status {r.tier}</Badge> : "Unassigned"}
+                    {r.tier ? <Badge variant="outline">Status {r.tier}</Badge> : "Below Status C"}
                   </TableCell>
                   <TableCell className="text-right">
                     {r.target ? money(Number(r.target)) : "—"}

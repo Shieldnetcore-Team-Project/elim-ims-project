@@ -44,6 +44,7 @@ INSERT INTO rep_remittances(factory_id, sales_rep_id, amount, remittance_date, r
   ('f9d10000-0000-0000-0000-000000000001',
    'c9d10000-0000-0000-0000-000000000002', 11000000, CURRENT_DATE, 'MT-B-1');
 
+-- @@ Test 1: 21,999,999 remitted = 100.00% rounded; 11,000,000 is Status A at 50%
 DO $$
 DECLARE
   a record;
@@ -52,8 +53,8 @@ DECLARE
 BEGIN
   SELECT * INTO a FROM public.marketer_monthly_tier_commission(f, CURRENT_DATE, CURRENT_DATE)
    WHERE sales_rep_id = 'c9d10000-0000-0000-0000-000000000001';
-  PERFORM pg_temp.check(a.target = 22000000 AND a.eligible_value = 21999999 AND a.commission = 0,
-                        'Status A below target: ' || row_to_json(a)::text);
+  PERFORM pg_temp.check(a.target = 22000000 AND a.eligible_value = 21999999 AND a.commission = 200000,
+                        'Status A: ' || row_to_json(a)::text);
 
   INSERT INTO rep_remittances(factory_id, sales_rep_id, amount, remittance_date, remittance_number)
   VALUES (f, 'c9d10000-0000-0000-0000-000000000001', 1, CURRENT_DATE, 'MT-A-2');
@@ -63,10 +64,11 @@ BEGIN
 
   SELECT * INTO b FROM public.marketer_monthly_tier_commission(f, CURRENT_DATE, CURRENT_DATE)
    WHERE sales_rep_id = 'c9d10000-0000-0000-0000-000000000002';
-  PERFORM pg_temp.check(b.target = 11000000 AND b.commission = 100000,  -- 100,000 since 20261203180000
+  PERFORM pg_temp.check(b.target = 22000000 AND b.commission = 100000,  -- the status reached, 20261207100000
                         'Status B target reached: ' || row_to_json(b)::text);
 END $$;
 
+-- @@ Test 2: remittance activity
 DO $$
 DECLARE
   total_amount numeric;

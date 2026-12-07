@@ -1,5 +1,5 @@
-// Lugbe Maintenance › Vehicle/Drivers: a vehicle's driver profile (user,
-// 2026-12-06) -- driver, marketer, vehicle, remarks, and the month's records
+// Maintenance › Vehicle/Drivers: a vehicle's driver profile (user,
+// 2026-12-06 Lugbe, 2026-12-07 Kubwa) -- driver, marketer, vehicle, remarks, and the month's records
 // as on the sheet's section E: fuel, engine oil and every repair / expense,
 // with the total; printable on the letterhead.
 import { useState } from "react";
@@ -28,11 +28,14 @@ export function VehicleProfileDialog({
   factoryId,
   vehicle,
   vehicles,
+  loggedOn,
   onClose,
 }: {
   factoryId: string | null | undefined;
   vehicle: (ReportVehicle & { vehicle_type?: string | null }) | null;
   vehicles: ReportVehicle[];
+  /** where this factory records what the profile shows */
+  loggedOn: string;
   onClose: () => void;
 }) {
   const [month, setMonth] = useState(localDay().slice(0, 7));
@@ -210,10 +213,7 @@ export function VehicleProfileDialog({
                 </TableBody>
               </Table>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Fuel is logged on Fuel &amp; Oil; repairs and other expenses on Bills &amp; Repairs
-              (section: Vehicles).
-            </p>
+            <p className="text-xs text-muted-foreground">{loggedOn}</p>
           </div>
         )}
       </DialogContent>
