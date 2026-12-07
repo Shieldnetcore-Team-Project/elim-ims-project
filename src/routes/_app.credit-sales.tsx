@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
+import { useMyFactories } from "@/lib/factory-store";
+import { fetchAll } from "@/lib/metrics";
 import { companyOf, generateCreditOutstandingPdf } from "@/lib/marketer-pdf";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -65,6 +67,7 @@ export const Route = createFileRoute("/_app/credit-sales")({
 
 type CreditRow = {
   id: string;
+  factory_id: string;
   total_amount: number;
   amount_paid: number;
   outstanding: number;
@@ -74,7 +77,7 @@ type CreditRow = {
   paid_at: string | null;
   writeoff_status: string | null;
   customers: { name: string; credit_limit: number | null; outstanding_balance: number } | null;
-  sales: { invoice_number: string; sale_date: string } | null;
+  sales: { invoice_number: string; sale_date: string; customer_name: string | null } | null;
   sales_reps: { full_name: string } | null;
 };
 
@@ -99,6 +102,10 @@ const STATUS: Record<Status, { label: string; variant: "secondary" | "outline" |
   };
 
 const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString() : "—");
+
+const customerOf = (r: CreditRow) => r.customers?.name ?? r.sales?.customer_name ?? "Walk-in";
+// A debt with no sale is a balance brought forward or an account adjustment.
+const invoiceOf = (r: CreditRow) => r.sales?.invoice_number ?? "B/F or adjustment";
 
 function daysOverdue(due: string | null) {
   if (!due) return 0;
@@ -357,26 +364,39 @@ function OutstandingTab({
 
 function CreditSalesPage() {
   const { data: factoryId } = useFactoryId();
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | Status>("open");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | Status>("all");
   const [q, setQ] = useState("");
+  // Whoever may open both Kubwa and Lugbe can list them together (Jos keeps
+  // its own records).
+  const [scope, setScope] = useState<"this" | "all">("this");
+  const mine = useMyFactories();
+  const factories = useMemo(() => (mine.data ?? []).filter((f) => f.code !== "jos"), [mine.data]);
+  const all = scope === "all" && factories.length > 1;
+  const factoryIds = all ? factories.map((f) => f.id) : factoryId ? [factoryId] : [];
+  const factoryName = (id: string) => factories.find((f) => f.id === id)?.name ?? "";
 
   useRealtimeInvalidate(["debts", "payments_received"], [["credit-sales"]]);
 
+  // Every credit record: marketers' customers, distributors, the shop's and
+  // walk-ins, with the balances brought forward. debts has two links to
+  // sales_reps, so the marketer's must be named or the request is refused.
   const list = useQuery({
-    queryKey: ["credit-sales", factoryId],
-    enabled: !!factoryId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("debts")
-        .select(
-          "id,total_amount,amount_paid,outstanding,status,created_at,due_date,paid_at,writeoff_status,customers(name,credit_limit,outstanding_balance),sales(invoice_number,sale_date),sales_reps(full_name)",
-        )
-        .eq("factory_id", factoryId!)
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      if (error) throw error;
-      return (data ?? []) as unknown as CreditRow[];
-    },
+    queryKey: ["credit-sales", factoryIds],
+    enabled: factoryIds.length > 0,
+    queryFn: () =>
+      fetchAll<CreditRow>(
+        (from, to) =>
+          supabase
+            .from("debts")
+            .select(
+              "id,factory_id,total_amount,amount_paid,outstanding,status,created_at,due_date,paid_at,writeoff_status,customers(name,credit_limit,outstanding_balance),sales(invoice_number,sale_date,customer_name),sales_reps!debts_account_rep_id_fkey(full_name)",
+            )
+            .in("factory_id", factoryIds)
+            .order("created_at", { ascending: false })
+            .order("id")
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- account_rep_id is newer than the generated types
+            .range(from, to) as any,
+      ),
   });
 
   const rows = useMemo(() => list.data ?? [], [list.data]);
@@ -400,18 +420,24 @@ function CreditSalesPage() {
       if (!term) return true;
       return (
         (r.sales?.invoice_number ?? "").toLowerCase().includes(term) ||
-        (r.customers?.name ?? "").toLowerCase().includes(term) ||
+        customerOf(r).toLowerCase().includes(term) ||
         (r.sales_reps?.full_name ?? "").toLowerCase().includes(term)
       );
     });
   }, [rows, statusFilter, q]);
+  const shown = {
+    amount: filtered.reduce((t, r) => t + Number(r.total_amount), 0),
+    paid: filtered.reduce((t, r) => t + Number(r.amount_paid), 0),
+    outstanding: filtered.reduce((t, r) => t + Number(r.outstanding), 0),
+  };
 
   return (
     <div className="space-y-6">
       <div>
         <p className="text-sm text-muted-foreground">
-          Sales not fully paid at approval, with their due dates, credit limits and recovery. Record
-          collections from{" "}
+          Every customer&apos;s credit: marketers&apos; customers, distributors, office delivery,
+          the shop and walk-ins, with balances brought forward, due dates, credit limits and
+          recovery. Record collections from{" "}
           <Link to="/cash-ledger/debts" className="text-primary hover:underline">
             Payments → Debts
           </Link>
@@ -428,7 +454,7 @@ function CreditSalesPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi icon={Wallet} label="Open credit sales" value={String(kpi.credit)} />
+        <Kpi icon={Wallet} label="Open credits" value={String(kpi.credit)} />
         <Kpi icon={Clock} label="Partially paid" value={String(kpi.partial)} />
         <Kpi
           icon={AlarmClock}
@@ -445,7 +471,7 @@ function CreditSalesPage() {
           <div>
             <CardTitle>Credit sales</CardTitle>
             <p className="text-sm text-muted-foreground">
-              {filtered.length} of {rows.length} credit sale(s) shown.
+              {filtered.length} of {rows.length} credit record(s) shown.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -454,6 +480,7 @@ function CreditSalesPage() {
               title="Credit sales"
               fileName={`credit-sales-${statusFilter}`}
               columns={[
+                ...(all ? [{ key: "factory", label: "Factory" }] : []),
                 { key: "invoice", label: "Invoice" },
                 { key: "customer", label: "Customer" },
                 { key: "marketer", label: "Marketer" },
@@ -466,24 +493,52 @@ function CreditSalesPage() {
                 { key: "recovered", label: "Recovery date" },
                 { key: "status", label: "Status" },
               ]}
-              rows={filtered.map((r) => ({
-                invoice: r.sales?.invoice_number ?? "Adjustment",
-                customer: r.customers?.name ?? "Walk-in",
-                marketer: r.sales_reps?.full_name ?? "",
-                amount: money(Number(r.total_amount)),
-                credit: fmtDate(r.sales?.sale_date ?? r.created_at),
-                due: fmtDate(r.due_date),
-                limit:
-                  r.customers?.credit_limit == null
-                    ? "No limit"
-                    : money(Number(r.customers.credit_limit)),
-                paid: money(Number(r.amount_paid)),
-                outstanding: money(Number(r.outstanding)),
-                recovered: fmtDate(r.paid_at),
-                status: STATUS[statusOf(r)].label,
-              }))}
+              rows={[
+                ...filtered.map((r) => ({
+                  factory: factoryName(r.factory_id),
+                  invoice: invoiceOf(r),
+                  customer: customerOf(r),
+                  marketer: r.sales_reps?.full_name ?? "",
+                  amount: money(Number(r.total_amount)),
+                  credit: fmtDate(r.sales?.sale_date ?? r.created_at),
+                  due: fmtDate(r.due_date),
+                  limit:
+                    r.customers?.credit_limit == null
+                      ? "No limit"
+                      : money(Number(r.customers.credit_limit)),
+                  paid: money(Number(r.amount_paid)),
+                  outstanding: money(Number(r.outstanding)),
+                  recovered: fmtDate(r.paid_at),
+                  status: STATUS[statusOf(r)].label,
+                })),
+                ...(filtered.length
+                  ? [
+                      {
+                        kind: "total",
+                        factory: "Total",
+                        invoice: all ? "" : "Total",
+                        amount: money(shown.amount),
+                        paid: money(shown.paid),
+                        outstanding: money(shown.outstanding),
+                      },
+                    ]
+                  : []),
+              ]}
               subtitle={[`Status: ${statusFilter}`, ...(q.trim() ? [`Search: ${q.trim()}`] : [])]}
             />
+            {factories.length > 1 && (
+              <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
+                <SelectTrigger className="w-44">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="this">
+                    {(factoryId && factoryName(factoryId)) || "This factory"}
+                  </SelectItem>
+                  <SelectItem value="all">All factories</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
             <div className="relative">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
@@ -516,6 +571,7 @@ function CreditSalesPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                {all && <TableHead>Factory</TableHead>}
                 <TableHead>Invoice</TableHead>
                 <TableHead>Customer</TableHead>
                 <TableHead>Marketer</TableHead>
@@ -532,10 +588,17 @@ function CreditSalesPage() {
             <TableBody>
               {filtered.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
+                  <TableCell
+                    colSpan={all ? 12 : 11}
+                    className={`py-10 text-center ${list.isError ? "text-destructive" : "text-muted-foreground"}`}
+                  >
                     {list.isLoading
                       ? "Loading…"
-                      : "No credit sales. They appear here when an approved sale isn't fully paid."}
+                      : list.isError
+                        ? `Could not load the credit records: ${(list.error as { message?: string }).message ?? "unknown error"}`
+                        : rows.length > 0
+                          ? "No credit record matches."
+                          : "No credit records. They appear here when a sale isn't fully paid."}
                   </TableCell>
                 </TableRow>
               )}
@@ -546,10 +609,9 @@ function CreditSalesPage() {
                   limit != null && Number(r.customers?.outstanding_balance ?? 0) > Number(limit);
                 return (
                   <TableRow key={r.id}>
-                    <TableCell className="font-mono text-xs">
-                      {r.sales?.invoice_number ?? "Adjustment"}
-                    </TableCell>
-                    <TableCell>{r.customers?.name ?? "Walk-in"}</TableCell>
+                    {all && <TableCell>{factoryName(r.factory_id)}</TableCell>}
+                    <TableCell className="font-mono text-xs">{invoiceOf(r)}</TableCell>
+                    <TableCell>{customerOf(r)}</TableCell>
                     <TableCell>{r.sales_reps?.full_name ?? "—"}</TableCell>
                     <TableCell className="text-right">{money(Number(r.total_amount))}</TableCell>
                     <TableCell className="whitespace-nowrap">
@@ -584,6 +646,18 @@ function CreditSalesPage() {
                 );
               })}
             </TableBody>
+            {filtered.length > 0 && (
+              <TableFooter>
+                <TableRow>
+                  <TableCell colSpan={all ? 4 : 3}>Total</TableCell>
+                  <TableCell className="text-right">{money(shown.amount)}</TableCell>
+                  <TableCell colSpan={3} />
+                  <TableCell className="text-right">{money(shown.paid)}</TableCell>
+                  <TableCell className="text-right">{money(shown.outstanding)}</TableCell>
+                  <TableCell colSpan={2} />
+                </TableRow>
+              </TableFooter>
+            )}
           </Table>
         </CardContent>
       </Card>

@@ -47,7 +47,7 @@ export function ReportActions({
         })
       : generateReportPdf(title, columns, rows, "print", settings.data, [
           ...subtitle,
-          `${rows.length} row(s)`,
+          `${rows.filter((r) => r.kind !== "total").length} row(s)`,
           `Printed by: ${me.data ?? "—"}`,
         ]);
   return (

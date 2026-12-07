@@ -59,6 +59,49 @@ export function sheetTotals(rows: SheetRow[]): Omit<SheetRow, "day"> {
   };
 }
 
+// The commission sheet (user, 2026-12-07, "AYUBA (NOV, 2026)"): the same
+// columns, but from what the marketer loaded and handed in --
+//   Total sales          product loaded that day, less what came back
+//   Credit sales         sold to customers who still owed it that day
+//   Cash sales           the remittance less the recovery in it
+//   Recovery             old credit customers paid that day
+//   Total cash remitted  the remittances recorded, which commission is paid on
+export type CommissionDayInput = {
+  posted: number;
+  returned: number;
+  credit: number;
+  recovery: number;
+  remitted: number;
+};
+
+export function buildCommissionRows(
+  from: string,
+  to: string,
+  byDay: Map<string, CommissionDayInput>,
+): SheetRow[] {
+  const out: SheetRow[] = [];
+  for (let d = parseISO(from); format(d, "yyyy-MM-dd") <= to; d = addDays(d, 1)) {
+    const day = format(d, "yyyy-MM-dd");
+    const x = byDay.get(day);
+    // Sundays only when something happened; other quiet days stay on the sheet.
+    if (!x && d.getDay() === 0) continue;
+    const recovery = round2(x?.recovery ?? 0);
+    const remitted = round2(x?.remitted ?? 0);
+    out.push({
+      day,
+      total: round2((x?.posted ?? 0) - (x?.returned ?? 0)),
+      credit: round2(x?.credit ?? 0),
+      cash: round2(remitted - recovery),
+      recovery,
+      remitted,
+    });
+  }
+  return out;
+}
+
+// Loaded, not on credit and not yet handed in (below 0 = handed in more).
+export const notRemitted = (r: Omit<SheetRow, "day">) => round2(r.total - r.credit - r.cash);
+
 export const sheetDayLabel = (day: string) => format(parseISO(day), "EEEE, MMMM dd, yyyy");
 
 // The sheet covers one calendar month: "SEP, 2026" in the heading, and its days

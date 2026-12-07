@@ -2,8 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildCommissionRows,
   buildSheetRows,
   marketerSheetRows,
+  notRemitted,
   sheetDayLabel,
   sheetMonth,
   sheetTotals,
@@ -35,6 +37,55 @@ test("cash = total − credit; remitted = cash + recovery (Courage, 1–2 Sep)",
     recovery: 1051450,
     remitted: 1485300,
   });
+});
+
+test("commission sheet (Ayuba, 2, 3 and 11 Nov): loaded, credit, cash, recovery, remitted", () => {
+  const day = (
+    posted: number,
+    returned: number,
+    credit: number,
+    recovery: number,
+    remitted: number,
+  ) => ({
+    posted,
+    returned,
+    credit,
+    recovery,
+    remitted,
+  });
+  const rows = buildCommissionRows(
+    "2026-11-01",
+    "2026-11-04",
+    new Map([
+      ["2026-11-02", day(420000, 13050, 850, 0, 406100)],
+      ["2026-11-03", day(468650, 0, 0, 1500, 470150)],
+    ]),
+  );
+  // Sunday 1 Nov is off; quiet Wednesday 4 Nov stays.
+  assert.deepEqual(
+    rows.map((r) => [r.day, r.total, r.credit, r.cash, r.recovery, r.remitted]),
+    [
+      ["2026-11-02", 406950, 850, 406100, 0, 406100],
+      ["2026-11-03", 468650, 0, 468650, 1500, 470150],
+      ["2026-11-04", 0, 0, 0, 0, 0],
+    ],
+  );
+  assert.equal(notRemitted(sheetTotals(rows)), 0);
+});
+
+test("commission sheet: a short remittance shows as not yet remitted", () => {
+  const [row] = buildCommissionRows(
+    "2026-11-02",
+    "2026-11-02",
+    new Map([
+      [
+        "2026-11-02",
+        { posted: 100000, returned: 0, credit: 20000, recovery: 5000, remitted: 60000 },
+      ],
+    ]),
+  );
+  assert.equal(row.cash, 55000);
+  assert.equal(notRemitted(row), 25000);
 });
 
 test("quiet Sundays drop off; quiet weekdays and busy Sundays stay", () => {

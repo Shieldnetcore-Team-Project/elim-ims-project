@@ -2169,6 +2169,10 @@ export async function generateMarketerSheetPdf(
     company: CompanyLike;
     sheets: (import("./marketer-sales-sheet").MarketerSheet & {
       kind?: import("./marketer-sales-sheet").PartyKind;
+      // Small lines under the title (status, target, commission due...).
+      notes?: string[];
+      // The sheet's own month, when the print covers several.
+      periodLabel?: string;
     })[];
     periodLabel: string;
     printedBy?: string | null;
@@ -2237,8 +2241,8 @@ export async function generateMarketerSheetPdf(
     const y = await drawLetterhead(
       doc,
       opts.company,
-      `${s.name} (${opts.periodLabel})`,
-      s.code ? [`${idLabel}: ${s.code}`] : undefined,
+      `${s.name} (${s.periodLabel ?? opts.periodLabel})`,
+      [...(s.code ? [`${idLabel}: ${s.code}`] : []), ...(s.notes ?? [])],
     );
     autoTable(doc, {
       ...look,
