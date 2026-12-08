@@ -78,6 +78,7 @@ import { RequestDeleteDialog } from "@/components/shared/request-delete-dialog";
 import { QuickAddProductDialog, ADD_NEW_ITEM } from "@/components/shared/quick-add-item";
 import { todayLagos } from "@/lib/dates";
 import { requireMethod, useStartMethod } from "@/lib/payment-method-start";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 
 export const Route = createFileRoute("/_app/sales")({
   head: () => ({
@@ -1253,6 +1254,78 @@ function PaymentLinesEditor({
 
 const PAY_DIALOG_METHODS: PaymentMethod[] = ["cash", "transfer", "pos", "card", "cheque"];
 
+const METHOD_LABEL: Partial<Record<PaymentMethod, string>> = {
+  cash: "Cash",
+  transfer: "Transfer",
+  pos: "POS",
+  card: "Card",
+  cheque: "Cheque",
+};
+
+// What is still to be shared out between the methods (minus = too much).
+const leftToPay = (total: number, payments: PaymentLine[]) =>
+  Math.round((total - payments.reduce((t, p) => t + (p.amount || 0), 0)) * 100) / 100;
+
+// Lugbe Retail Shop (user, 2026-12-08): the day's sales are entered together
+// at the close of business, and were paid part cash, part POS, part transfer.
+// One amount box per method; together they must make the sale's total.
+function PaymentSplitBoxes({
+  total,
+  payments,
+  onChange,
+}: {
+  total: number;
+  payments: PaymentLine[];
+  onChange: (payments: PaymentLine[]) => void;
+}) {
+  const amountOf = (m: PaymentMethod) =>
+    payments.filter((p) => p.method === m).reduce((t, p) => t + (p.amount || 0), 0);
+  const set = (m: PaymentMethod, amount: number) =>
+    onChange(
+      PAY_DIALOG_METHODS.map((x) => ({ method: x, amount: x === m ? amount : amountOf(x) })).filter(
+        (p) => p.amount > 0,
+      ),
+    );
+  const left = leftToPay(total, payments);
+
+  return (
+    <div className="space-y-2">
+      {PAY_DIALOG_METHODS.map((m) => (
+        <div key={m} className="flex items-center gap-2">
+          <Label htmlFor={`split-${m}`} className="w-20 shrink-0 text-sm font-normal">
+            {METHOD_LABEL[m]}
+          </Label>
+          <MoneyInput
+            id={`split-${m}`}
+            value={amountOf(m)}
+            onChange={(v) => set(m, v)}
+            className="flex-1"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            disabled={left <= 0}
+            onClick={() => set(m, Math.round((amountOf(m) + left) * 100) / 100)}
+          >
+            {payments.length ? "The rest" : "All"}
+          </Button>
+        </div>
+      ))}
+      {total > 0 && (
+        <p className={`text-xs ${left === 0 ? "text-muted-foreground" : "text-destructive"}`}>
+          {left === 0
+            ? `The payments make up the total, ${money(total)}.`
+            : left > 0
+              ? `${money(left)} of ${money(total)} still to enter.`
+              : `${money(-left)} more than the total, ${money(total)}.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function PayDialog({
   sale,
   onSubmit,
@@ -2038,7 +2111,16 @@ export function PosDialog({
   // the whole total, worked out from the products sold. Only how they paid
   // (cash, transfer, POS...) is picked. Registered customers keep the box:
   // they may pay part now and owe the rest.
-  const autoPay = retailMode && !registeredCustomer && !isPr && moneyMode;
+  // Lugbe's shop shares that total between cash, POS, transfer... instead
+  // (PaymentSplitBoxes); Kubwa keeps the one method.
+  const walkInPays = retailMode && !registeredCustomer && !isPr && moneyMode;
+  const splitPay = useActiveFactoryCode() === "lugbe" && walkInPays;
+  const autoPay = walkInPays && !splitPay;
+  // An amount with no method (typed before switching to walk-in) has no box.
+  useEffect(() => {
+    if (splitPay)
+      setPayments((ps) => (ps.some((p) => !p.method) ? ps.filter((p) => p.method) : ps));
+  }, [splitPay]);
   const autoPayMethod = payments[0]?.method ?? startMethod;
   useEffect(() => {
     if (!autoPay) return;
@@ -2209,6 +2291,11 @@ export function PosDialog({
       if (sellableCart.length === 0) throw new Error("Cart is empty");
       if (!isPr && moneyMode)
         payments.filter((p) => p.amount > 0).forEach((p) => requireMethod(p.method));
+      if (splitPay) {
+        const left = leftToPay(totals.grand, payments);
+        if (left > 0) throw new Error(`Enter how the remaining ${money(left)} was paid`);
+        if (left < 0) throw new Error(`The payments are ${money(-left)} more than the total`);
+      }
       const noJarChoice = sellableCart.find((c) => jugOf(c.product_id) && !c.jar_mode);
       if (noJarChoice)
         throw new Error(`Choose Jug + Water or Dispenser Water for ${noJarChoice.name}`);
@@ -2704,7 +2791,13 @@ export function PosDialog({
               <Label className="text-xs">
                 Paid — {payments.length > 1 ? "payments" : "payment"}
               </Label>
-              {autoPay ? (
+              {splitPay ? (
+                <PaymentSplitBoxes
+                  total={totals.grand}
+                  payments={payments}
+                  onChange={setPayments}
+                />
+              ) : autoPay ? (
                 <div className="flex items-center gap-2">
                   <div className="flex h-9 flex-1 items-center rounded-md border bg-muted/40 px-3 text-sm font-medium">
                     {money(totals.grand)}

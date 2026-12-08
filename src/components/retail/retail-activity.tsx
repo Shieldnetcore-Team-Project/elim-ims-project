@@ -6,6 +6,7 @@ import { useRealtimeInvalidate } from "@/lib/realtime";
 import { printShopSaleSlips } from "@/lib/invoice";
 import { printDispatchSlip } from "@/lib/dispatch-slip";
 import { money } from "@/lib/format";
+import { fetchAll } from "@/lib/metrics";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,6 +103,41 @@ export function RetailActivity({ outletId, date }: { outletId: string; date: str
       return (data ?? []) as unknown as Row[];
     },
   });
+
+  // A sale paid by more than one method (cash + POS + transfer, 2026-12-08):
+  // the sale itself carries only the largest, so the parts come from its
+  // payments.
+  const tillPayments = useQuery({
+    queryKey: ["retail-activity", "till-payments", outletId, from, to],
+    queryFn: () =>
+      fetchAll<{ sale_id: string; amount: number; payment_method: string }>(
+        (a, b) =>
+          supabase
+            .from("payments_received")
+            .select("id,sale_id,amount,payment_method,sales!inner(sales_rep_id)")
+            .eq("sales.sales_rep_id", outletId)
+            .eq("at_point_of_sale" as never, true as never)
+            .gte("payment_date", from)
+            .lte("payment_date", to)
+            .order("id")
+            .range(a, b) as never,
+      ),
+  });
+  const paidBy = useMemo(() => {
+    const m = new Map<string, Map<string, number>>();
+    for (const t of tillPayments.data ?? []) {
+      const g = m.get(t.sale_id) ?? new Map<string, number>();
+      g.set(t.payment_method, (g.get(t.payment_method) ?? 0) + Number(t.amount));
+      m.set(t.sale_id, g);
+    }
+    return m;
+  }, [tillPayments.data]);
+  const methodText = (r: Row) => {
+    const parts = r.sale_id ? paidBy.get(r.sale_id) : undefined;
+    if (parts && parts.size > 1)
+      return [...parts].map(([k, v]) => `${k.replace(/_/g, " ")} ${money(v)}`).join(" + ");
+    return r.method?.replace(/_/g, " ") ?? "";
+  };
 
   const shown = useMemo(() => {
     const k = q.trim().toLowerCase();
@@ -233,7 +269,7 @@ export function RetailActivity({ outletId, date }: { outletId: string; date: str
                             · owes {money(Number(r.balance))}
                           </span>
                         )}
-                        {r.method ? ` · ${r.method.replace(/_/g, " ")}` : ""}
+                        {methodText(r) ? ` · ${methodText(r)}` : ""}
                       </div>
                     )}
                     {(r.kind === "Payment" || r.kind === "Cash remitted") && r.method && (

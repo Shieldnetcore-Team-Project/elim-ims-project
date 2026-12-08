@@ -13,7 +13,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { rpc } from "@/components/preform/api";
+import { db, rpc } from "@/components/preform/api";
+import { fetchAll } from "@/lib/metrics";
 import { splitBags } from "@/lib/preform-units";
 import { localDay } from "@/lib/production-shift";
 import { useFactorySettings } from "@/lib/use-factory";
@@ -56,8 +57,8 @@ type BottleRow = {
   balance: number;
 };
 // Jugs (user, 2026-11-04), on the same letterhead:
-//   Empty Jug               jug_accountability_report  per marketer / the
-//                   shop and day: Opening, Loaded, Total, Jug Water sold,
+//   Empty Jug               jug_accountability_report  one row per marketer /
+//                   the shop for the whole period (2026-12-08): Opening, Loaded, Total, Jug Water sold,
 //                   Returned, Expected empties, Received, Outstanding
 //   Where the jugs are      jug_locations (20261104120000), at the end of
 //                   the To date: Store, QC, Production, Warehouse,
@@ -127,7 +128,7 @@ type PostingRow = {
 };
 const KIND: Record<string, string> = {
   rep: "Marketer",
-  customer: "Distributor / customer",
+  customer: "Distributor / Office Delivery",
   walk_in: "Walk-in",
   outlet: "Retail Shop",
 };
@@ -142,6 +143,8 @@ type Sheet = {
 };
 
 const n = (v: unknown) => Number(v ?? 0);
+// Jug tracking began in October 2026.
+const FIRST_DAY = "2026-10-01";
 // "Preform 29mm(Prima-16.5g)", as on the printed report.
 const preformLabel = (r: PreformRow) =>
   r.brand ? `${r.material}(${r.brand}${r.grammage ? `-${r.grammage}` : ""})` : r.material;
@@ -163,7 +166,12 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
   const settings = useFactorySettings(factoryId);
   const today = localDay();
   const [which, setWhich] = useState<Which>("preform");
-  const [from, setFrom] = useState(today);
+  const [periodFrom, setPeriodFrom] = useState(today);
+  // Jugs collected is the running total per person (user, 2026-12-08), so it
+  // opens from the first day of jug tracking; the other reports open on today.
+  const [collectedFrom, setCollectedFrom] = useState(FIRST_DAY);
+  const [from, setFrom] =
+    which === "jugs_collected" ? [collectedFrom, setCollectedFrom] : [periodFrom, setPeriodFrom];
   const [to, setTo] = useState(today);
   const ok = !!from && !!to && from <= to;
 
@@ -184,12 +192,20 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     queryKey: ["qc-reports", "jugs", factoryId, from, to],
     enabled: ok && which === "jugs",
     queryFn: () =>
-      rpc<JugReportRow[]>("jug_accountability_report", {
-        p_factory: factoryId,
-        p_from: from,
-        p_to: to,
-        p_container_type: null,
-      }),
+      // One row per person, jug and day: a long period passes the 1,000-row limit.
+      fetchAll<JugReportRow>((a, b) =>
+        db
+          .rpc("jug_accountability_report", {
+            p_factory: factoryId,
+            p_from: from,
+            p_to: to,
+            p_container_type: null,
+          })
+          .order("report_date")
+          .order("sales_rep_id")
+          .order("container_type_id")
+          .range(a, b),
+      ),
   });
   // Empty Jug column (user, 2026-11-23): from what was really done in the
   // system -- Empty Jug posted to marketers less unsold returned, and the
@@ -198,7 +214,15 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     queryKey: ["qc-reports", "jugs-empty-sold", factoryId, from, to],
     enabled: ok && which === "jugs",
     queryFn: () =>
-      rpc<EmptyJugSoldRow[]>("jugs_sold_report", { p_factory: factoryId, p_from: from, p_to: to }),
+      fetchAll<EmptyJugSoldRow>((a, b) =>
+        db
+          .rpc("jugs_sold_report", { p_factory: factoryId, p_from: from, p_to: to })
+          .order("sold_on")
+          .order("buyer_kind")
+          .order("buyer_id")
+          .order("buyer_name")
+          .range(a, b),
+      ),
   });
   const jugPlaces = useQuery({
     queryKey: ["qc-reports", "jug-places", factoryId, to],
@@ -278,60 +302,19 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     },
   };
   // Old and New Jug together, as "Dispenser" (user, 2026-11-04: not split
-  // into new and old on the report): one row per marketer / shop and day.
+  // into new and old on the report).
   const dispenser = (name: string) => (/jug|dispenser/i.test(name) ? "Dispenser" : name);
-  const jugRows = [
-    ...(jugs.data ?? [])
-      .reduce((m, r) => {
-        const key = `${r.report_date}|${r.rep_name}|${r.rep_code ?? ""}|${dispenser(r.container_name)}`;
-        const g = m.get(key) ?? {
-          ...r,
-          container_name: dispenser(r.container_name),
-          opening: 0,
-          loaded: 0,
-          total: 0,
-          jug_water_sold: 0,
-          empties_sold: 0,
-          returned: 0,
-          expected_empties: 0,
-          received: 0,
-          outstanding: 0,
-        };
-        for (const k of [
-          "opening",
-          "loaded",
-          "total",
-          "jug_water_sold",
-          "empties_sold",
-          "returned",
-          "expected_empties",
-          "received",
-          "outstanding",
-        ] as const)
-          g[k] = n(g[k]) + n(r[k]);
-        return m.set(key, g);
-      }, new Map<string, JugReportRow>())
-      .values(),
-  ];
-  // Empty Jug per marketer / shop per day, from the system's activity.
-  const emptyJug = new Map<string, number>();
-  for (const e of emptyJugsSold.data ?? []) {
-    if (!e.buyer_id || (e.buyer_kind !== "rep" && e.buyer_kind !== "shop")) continue;
-    const key = `${e.sold_on}|${e.buyer_id}`;
-    emptyJug.set(key, (emptyJug.get(key) ?? 0) + n(e.empty_jug));
-  }
-  const jugKey = (r: JugReportRow) => `${r.report_date}|${r.sales_rep_id}`;
-  const seen = new Set(jugRows.map(jugKey));
-  // A day with Empty Jug activity but no other jug movement still gets a row.
-  for (const e of emptyJugsSold.data ?? []) {
-    const key = `${e.sold_on}|${e.buyer_id}`;
-    if (!e.buyer_id || !emptyJug.get(key) || seen.has(key)) continue;
-    seen.add(key);
-    jugRows.push({
-      report_date: e.sold_on,
-      sales_rep_id: e.buyer_id,
-      rep_code: e.buyer_code,
-      rep_name: e.buyer_name,
+  // One row per marketer / shop for the whole period (user, 2026-12-08):
+  // Opening is the first day's, Outstanding the last day's, the rest added up.
+  // The function leaves out a day only when nothing was held or moved, so a
+  // missing first or last day is 0.
+  const jugTotals = new Map<string, JugReportRow>();
+  const jugTotal = (id: string, name: string, code: string | null) => {
+    const g = jugTotals.get(id) ?? {
+      report_date: from,
+      sales_rep_id: id,
+      rep_code: code,
+      rep_name: name,
       container_name: "Dispenser",
       opening: 0,
       loaded: 0,
@@ -342,10 +325,29 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
       expected_empties: 0,
       received: 0,
       outstanding: 0,
-    });
+    };
+    jugTotals.set(id, g);
+    return g;
+  };
+  for (const r of jugs.data ?? []) {
+    const g = jugTotal(r.sales_rep_id, r.rep_name, r.rep_code);
+    const opening = r.report_date === from ? n(r.opening) : 0;
+    g.opening += opening;
+    g.loaded += n(r.loaded);
+    g.total += opening + n(r.loaded);
+    g.jug_water_sold += n(r.jug_water_sold);
+    g.returned += n(r.returned);
+    g.expected_empties += opening + n(r.loaded) - n(r.jug_water_sold) - n(r.empties_sold);
+    g.received += n(r.received);
+    if (r.report_date === to) g.outstanding += n(r.outstanding);
   }
-  for (const r of jugRows) r.empties_sold = emptyJug.get(jugKey(r)) ?? 0;
-  const jugRowsShown = jugRows
+  // Empty Jug, from the system's activity; someone with no other jug movement
+  // still gets a row.
+  for (const e of emptyJugsSold.data ?? []) {
+    if (!e.buyer_id || (e.buyer_kind !== "rep" && e.buyer_kind !== "shop")) continue;
+    jugTotal(e.buyer_id, e.buyer_name, e.buyer_code).empties_sold += n(e.empty_jug);
+  }
+  const jugRowsShown = [...jugTotals.values()]
     .filter(
       (r) =>
         n(r.opening) ||
@@ -355,12 +357,11 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
         n(r.outstanding) ||
         n(r.empties_sold),
     )
-    .sort((a, b) => a.report_date.localeCompare(b.report_date));
+    .sort((a, b) => a.rep_name.localeCompare(b.rep_name));
   sheets.jugs = {
     title: `Quality Control Department: Empty Jug ${period}`,
     columns: [
       { key: "sn", label: "S/N" },
-      { key: "date", label: "Date" },
       { key: "name", label: "Marketer / Shop" },
       { key: "opening", label: "Opening" },
       { key: "loaded", label: "Loaded" },
@@ -372,10 +373,19 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
       { key: "received", label: "Received" },
       { key: "outstanding", label: "Outstanding" },
     ],
-    sum: ["loaded", "sold", "empty_jug", "returned", "expected", "received"],
+    sum: [
+      "opening",
+      "loaded",
+      "total",
+      "sold",
+      "empty_jug",
+      "returned",
+      "expected",
+      "received",
+      "outstanding",
+    ],
     rows: jugRowsShown.map((r, i) => ({
       sn: i + 1,
-      date: r.report_date,
       name: r.rep_code ? `${r.rep_name} (${r.rep_code})` : r.rep_name,
       opening: n(r.opening),
       loaded: n(r.loaded),
@@ -446,14 +456,37 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
       total: n(r.total),
     })),
   };
+  // One row per person (user, 2026-12-08): a customer registered twice under
+  // the same name is added into one row. Marketers keep their own codes.
+  const collectedRows = new Map<string, CollectedRow>();
+  for (const r of collected.data ?? []) {
+    const name = r.holder_name.trim().replace(/\s+/g, " ");
+    const key = `${r.holder_kind}|${r.holder_code ?? ""}|${name.toLowerCase()}`;
+    const g = collectedRows.get(key);
+    if (!g) {
+      collectedRows.set(key, { ...r, holder_name: name });
+      continue;
+    }
+    for (const k of [
+      "collected",
+      "awaiting_count",
+      "at_qc",
+      "posted_to_pm",
+      "received_by_pm",
+      "damaged",
+      "not_returned",
+    ] as const)
+      g[k] = n(g[k]) + n(r[k]);
+    if ((r.last_collected ?? "") > (g.last_collected ?? "")) g.last_collected = r.last_collected;
+  }
   // Marketers and distributors first, the Retail Shop on its own at the end.
   sheets.jugs_collected = {
-    title: `Quality Control Department: Empty Jugs Collected ${period}`,
+    title: `Quality Control Department: Total Empty Jugs Collected ${period}`,
     columns: [
       { key: "sn", label: "S/N" },
       { key: "name", label: "Name" },
       { key: "kind", label: "Type" },
-      { key: "collected", label: "Collected" },
+      { key: "collected", label: "Total Collected" },
       { key: "awaiting", label: "Waiting QC Count" },
       { key: "at_qc", label: "With QC" },
       { key: "posted", label: "Posted to PM" },
@@ -463,7 +496,7 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
       { key: "last", label: "Last Returned" },
     ],
     sum: ["collected", "awaiting", "at_qc", "posted", "received", "damaged", "not_returned"],
-    rows: [...(collected.data ?? [])]
+    rows: [...collectedRows.values()]
       .sort(
         (a, b) =>
           Number(a.holder_kind === "outlet") - Number(b.holder_kind === "outlet") ||
