@@ -21,7 +21,7 @@ BEGIN
     FROM (VALUES ('Ameh Samuel', 803000), ('Cheers Benson', 151400), ('Usman Stephen', 627950),
                  ('Obinna Kalu', 124200), ('Ezra Daniel', 370750)) AS x(n, amt);
   PERFORM pg_temp.check((SELECT d.total_amount FROM debts d JOIN customers c ON c.id = d.customer_id
-                          WHERE c.factory_id = v_f AND c.name = 'Alders Store' AND d.sale_id IS NULL) = 432000, 'Alders 432,000');
+                          WHERE c.factory_id = v_f AND c.name = 'Oseyi' AND d.sale_id IS NULL) = 122000, 'Oseyi 122,000');
   PERFORM pg_temp.check((SELECT outstanding_balance FROM customers
                           WHERE factory_id = v_f AND name = 'Emmanuel Store') = 132500, 'Emmanuel Store 132,500');
   PERFORM pg_temp.check((SELECT outstanding_balance FROM customers
@@ -29,8 +29,8 @@ BEGIN
                         'Cheers unnamed 48,400');
   -- Ledger agrees with the cached balance on a corrected customer.
   PERFORM pg_temp.check((SELECT t.debt_after FROM customer_account_transactions t JOIN customers c ON c.id = t.customer_id
-                          WHERE c.factory_id = v_f AND c.name = 'Alders Store' ORDER BY t.seq DESC LIMIT 1) = 432000,
-                        'Alders ledger 432,000');
+                          WHERE c.factory_id = v_f AND c.name = 'Oseyi' ORDER BY t.seq DESC LIMIT 1) = 122000,
+                        'Oseyi ledger 122,000');
   PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM customers c JOIN factories f ON f.id = c.factory_id
                                      WHERE f.code = 'water' AND c.name LIKE '%Nov b/f%'), 'Kubwa untouched');
 END $$;

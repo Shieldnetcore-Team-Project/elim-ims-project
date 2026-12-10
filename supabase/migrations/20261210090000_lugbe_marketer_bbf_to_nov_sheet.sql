@@ -7,8 +7,9 @@
 -- postings (9 Dec) so ... returns and payments going forward will tally".
 --
 -- The 30 Nov closing credit on the sheet vs what 20261203100000 loaded:
---   Ameh Samuel    803,000  loaded 806,000  -3,000  Alders Store 435,000 -> 432,000
---                                                  (user's choice)
+--   Ameh Samuel    803,000  loaded 806,000  -3,000  Oseyi 125,000 -> 122,000
+--                                                  (user's choice; Alders Store had
+--                                                  already paid its 435,000 in full)
 --   Cheers Benson  151,400  loaded 103,000 +48,400  new line, customer to be named
 --   Usman Stephen  627,950  loaded 620,000  +7,950  new line, customer to be named
 --   Obinna Kalu    124,200  loaded 123,300    +900  new line, customer to be named
@@ -60,7 +61,7 @@ BEGIN
 
   FOR v_row IN
     SELECT * FROM (VALUES
-      ('Ameh Samuel',   'Alders Store',    -3000.00),
+      ('Ameh Samuel',   'Oseyi',           -3000.00),
       ('Ezra Daniel',   'Emmanuel Store',    500.00),
       ('Cheers Benson', NULL,              48400.00),
       ('Usman Stephen', NULL,               7950.00),
