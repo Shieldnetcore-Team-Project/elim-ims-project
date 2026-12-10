@@ -390,7 +390,9 @@ export function FactoryTransferDialog({
                       {r.posted_by ?? "—"}
                       {r.received_by ? ` → ${r.received_by}` : ""}
                       {r.moved_by && (
-                        <div className="text-muted-foreground">Moved by {r.moved_by} (marketer)</div>
+                        <div className="text-muted-foreground">
+                          Moved by {r.moved_by} (marketer)
+                        </div>
                       )}
                     </TableCell>
                     <TableCell>

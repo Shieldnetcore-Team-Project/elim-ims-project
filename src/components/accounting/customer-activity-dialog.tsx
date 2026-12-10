@@ -345,7 +345,10 @@ export function CustomerActivityDialog({
               Balance: <b>{money(balance, currency)}</b>
             </span>
             {advanceHeld > 0 && (
-              <span className="text-success" title="Paid in advance and not yet used: each new supply is taken from it first">
+              <span
+                className="text-success"
+                title="Paid in advance and not yet used: each new supply is taken from it first"
+              >
                 Advance with us: <b>{money(advanceHeld, currency)}</b>
               </span>
             )}

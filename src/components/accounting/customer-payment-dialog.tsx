@@ -69,7 +69,9 @@ export function CustomerPaymentDialog({
     enabled: advance === undefined && !!customerId,
     queryFn: async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
-      const { data, error } = await (supabase as any).rpc("customer_money", { p_customer: customerId });
+      const { data, error } = await (supabase as any).rpc("customer_money", {
+        p_customer: customerId,
+      });
       if (error) return null;
       return data as { advance: number; owed: number } | null;
     },

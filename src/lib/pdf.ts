@@ -792,7 +792,8 @@ export async function generateInvoicePdf(
       row("Amount Paid", cur(data.amount_paid));
       if ((data.advance_used ?? 0) > 0) row("Paid from Advance", cur(data.advance_used ?? 0));
       row("Balance Due", cur(data.balance), data.balance > 0);
-      if ((data.advance_balance ?? 0) > 0) row("Advance with Us", cur(data.advance_balance ?? 0), true);
+      if ((data.advance_balance ?? 0) > 0)
+        row("Advance with Us", cur(data.advance_balance ?? 0), true);
     }
 
     doc.setFont("helvetica", "normal");

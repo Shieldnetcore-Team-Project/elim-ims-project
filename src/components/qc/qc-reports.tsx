@@ -21,6 +21,7 @@ import { useFactorySettings } from "@/lib/use-factory";
 import type { PdfAction } from "@/lib/pdf";
 import { qcLetterheadPdf, sheetCompany, type QcPdfReport } from "./qc-report-pdf";
 import { JugsSoldReport } from "@/components/jugs/jugs-sold-report";
+import { WHO_OPTIONS, WHO_TITLE, whoShows, type JugParty, type Who } from "@/lib/jug-who";
 
 // Quality Control → Reports: pick Preform or Bottle, a From and To date (one
 // day = the same date twice) and Print; the sheet prints as the factory's own
@@ -103,6 +104,7 @@ type JugPlaceRow = {
 //   Jugs collected      qc_jug_collections   (QC -> Dispenser Jug -> Collect)
 //   Jugs posted to PM   qc_pm_jug_postings   (QC register / Production page)
 type CollectedRow = {
+  holder_id?: string | null;
   holder_name: string;
   holder_code: string | null;
   holder_kind: string;
@@ -126,6 +128,7 @@ type PostingRow = {
   status: string;
   received_at: string | null;
 };
+type PartyRow = JugParty;
 const KIND: Record<string, string> = {
   rep: "Marketer",
   customer: "Distributor / Office Delivery",
@@ -173,7 +176,17 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
   const [from, setFrom] =
     which === "jugs_collected" ? [collectedFrom, setCollectedFrom] : [periodFrom, setPeriodFrom];
   const [to, setTo] = useState(today);
+  const [who, setWho] = useState<Who>("all");
   const ok = !!from && !!to && from <= to;
+  const parties = useQuery({
+    queryKey: ["qc-reports", "jug-parties", factoryId, from, to],
+    enabled: ok && (which === "jugs" || which === "jugs_collected"),
+    queryFn: () =>
+      // Before its SQL is run: the reports show who had activity, as before.
+      rpc<PartyRow[]>("jug_party_list", { p_factory: factoryId, p_from: from, p_to: to }).catch(
+        () => [] as PartyRow[],
+      ),
+  });
 
   const preforms = useQuery({
     queryKey: ["qc-reports", "preform", factoryId, from, to],
@@ -347,22 +360,71 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     if (!e.buyer_id || (e.buyer_kind !== "rep" && e.buyer_kind !== "shop")) continue;
     jugTotal(e.buyer_id, e.buyer_name, e.buyer_code).empties_sold += n(e.empty_jug);
   }
-  const jugRowsShown = [...jugTotals.values()]
+  // Every marketer and the shop, even with nothing in the period (user,
+  // 2026-12-10); their kind from the party list.
+  const kindOf = new Map<string, string>();
+  for (const p of parties.data ?? []) {
+    kindOf.set(p.holder_id, p.holder_kind);
+    if (p.holder_type === "sales_rep") jugTotal(p.holder_id, p.holder_name, p.holder_code);
+  }
+  type JugLine = JugReportRow & { kind: string };
+  const jugLines: JugLine[] = [...jugTotals.values()].map((r) => ({
+    ...r,
+    kind: kindOf.get(r.sales_rep_id) ?? "rep",
+  }));
+  // Distributors / office deliveries: jugs taken to them and back, from the
+  // jug ledger; Empty Jug from what they bought.
+  const customerEmpty = new Map<string, number>();
+  for (const e of emptyJugsSold.data ?? [])
+    if (e.buyer_kind === "customer" && e.buyer_id)
+      customerEmpty.set(e.buyer_id, (customerEmpty.get(e.buyer_id) ?? 0) + n(e.empty_jug));
+  for (const p of parties.data ?? []) {
+    if (p.holder_type !== "customer") continue;
+    const empty = customerEmpty.get(p.holder_id) ?? 0;
+    const total = n(p.opening) + n(p.given);
+    jugLines.push({
+      report_date: from,
+      sales_rep_id: p.holder_id,
+      rep_code: p.holder_code,
+      rep_name: p.holder_name,
+      container_name: "Dispenser",
+      opening: n(p.opening),
+      loaded: n(p.given),
+      total,
+      jug_water_sold: 0,
+      empties_sold: empty,
+      returned: n(p.returned),
+      expected_empties: total - empty,
+      received: n(p.returned),
+      outstanding: n(p.held),
+      kind: "customer",
+    });
+  }
+  const KIND_ORDER = ["rep", "customer", "outlet"];
+  const jugRowsShown = jugLines
     .filter(
       (r) =>
-        n(r.opening) ||
-        n(r.loaded) ||
-        n(r.returned) ||
-        n(r.received) ||
-        n(r.outstanding) ||
-        n(r.empties_sold),
+        whoShows(who, r.kind) &&
+        // Without the party list (SQL not run yet): only who had activity.
+        ((parties.data ?? []).length > 0 ||
+          n(r.opening) ||
+          n(r.loaded) ||
+          n(r.returned) ||
+          n(r.received) ||
+          n(r.outstanding) ||
+          n(r.empties_sold)),
     )
-    .sort((a, b) => a.rep_name.localeCompare(b.rep_name));
+    .sort(
+      (a, b) =>
+        KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+        a.rep_name.localeCompare(b.rep_name),
+    );
   sheets.jugs = {
-    title: `Quality Control Department: Empty Jug ${period}`,
+    title: `Quality Control Department: Empty Jug${WHO_TITLE[who]} ${period}`,
     columns: [
       { key: "sn", label: "S/N" },
-      { key: "name", label: "Marketer / Shop" },
+      { key: "name", label: "Name" },
+      { key: "kind", label: "Type" },
       { key: "opening", label: "Opening" },
       { key: "loaded", label: "Loaded" },
       { key: "total", label: "Total" },
@@ -387,6 +449,7 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     rows: jugRowsShown.map((r, i) => ({
       sn: i + 1,
       name: r.rep_code ? `${r.rep_name} (${r.rep_code})` : r.rep_name,
+      kind: KIND[r.kind] ?? r.kind,
       opening: n(r.opening),
       loaded: n(r.loaded),
       total: n(r.total),
@@ -479,9 +542,31 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
       g[k] = n(g[k]) + n(r[k]);
     if ((r.last_collected ?? "") > (g.last_collected ?? "")) g.last_collected = r.last_collected;
   }
+  // Everyone on the list, 0 where nothing came back (user, 2026-12-10).
+  const seenHolders = new Set((collected.data ?? []).map((r) => r.holder_id).filter(Boolean));
+  for (const p of parties.data ?? []) {
+    if (seenHolders.has(p.holder_id)) continue;
+    const name = p.holder_name.trim().replace(/s+/g, " ");
+    const key = `${p.holder_kind}|${p.holder_code ?? ""}|${name.toLowerCase()}`;
+    if (collectedRows.has(key)) continue;
+    collectedRows.set(key, {
+      holder_id: p.holder_id,
+      holder_name: name,
+      holder_code: p.holder_code,
+      holder_kind: p.holder_kind,
+      collected: 0,
+      awaiting_count: 0,
+      at_qc: 0,
+      posted_to_pm: 0,
+      received_by_pm: 0,
+      damaged: 0,
+      not_returned: n(p.held),
+      last_collected: null,
+    });
+  }
   // Marketers and distributors first, the Retail Shop on its own at the end.
   sheets.jugs_collected = {
-    title: `Quality Control Department: Total Empty Jugs Collected ${period}`,
+    title: `Quality Control Department: Total Empty Jugs Collected${WHO_TITLE[who]} ${period}`,
     columns: [
       { key: "sn", label: "S/N" },
       { key: "name", label: "Name" },
@@ -497,6 +582,7 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     ],
     sum: ["collected", "awaiting", "at_qc", "posted", "received", "damaged", "not_returned"],
     rows: [...collectedRows.values()]
+      .filter((r) => whoShows(who, r.holder_kind))
       .sort(
         (a, b) =>
           Number(a.holder_kind === "outlet") - Number(b.holder_kind === "outlet") ||
@@ -554,7 +640,10 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     // Its own screen (JugsSoldReport) with its own query.
     jugs_sold: postings,
   }[which];
-  const loading = current.isLoading || (which === "jugs" && emptyJugsSold.isLoading);
+  const loading =
+    current.isLoading ||
+    (which === "jugs" && emptyJugsSold.isLoading) ||
+    ((which === "jugs" || which === "jugs_collected") && parties.isLoading);
   const error = (current.error ?? (which === "jugs" ? emptyJugsSold.error : null)) as Error | null;
   const fileBase = `qc-${which}-report-${from}-to-${to}`;
 
@@ -636,6 +725,9 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-4">
         {reportChoice}
+        {(which === "jugs" || which === "jugs_collected") && (
+          <Choice label="People" value={who} onChange={setWho} options={WHO_OPTIONS} />
+        )}
         <div>
           <Label htmlFor="qc-report-from" className="text-xs">
             From

@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { num } from "@/lib/format";
+import { WHO_OPTIONS, WHO_TITLE, whoShows, type JugParty, type Who } from "@/lib/jug-who";
 
 // Jugs sold in a month (user, 2026-11-16: "a place where you can get the total
 // of the jugs we sold for the month ... under report tab", on Quality Control
@@ -64,6 +65,7 @@ export function JugsSoldReport({
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);
   const [view, setView] = useState<"buyer" | "day">("buyer");
+  const [who, setWho] = useState<Who>("all");
   const ok = !!from && !!to && from <= to;
   const month =
     from.slice(0, 7) === to.slice(0, 7) && from === monthStart(from) ? from.slice(0, 7) : "";
@@ -88,7 +90,19 @@ export function JugsSoldReport({
           })),
       ),
   });
-  const rows = useMemo(() => q.data ?? [], [q.data]);
+  // Everyone, with 0 where they bought none (user, 2026-12-10).
+  const parties = useQuery({
+    queryKey: ["jugs-sold-parties", factoryId, from, to],
+    enabled: ok,
+    queryFn: () =>
+      rpc<JugParty[]>("jug_party_list", { p_factory: factoryId, p_from: from, p_to: to }).catch(
+        () => [] as JugParty[],
+      ),
+  });
+  const rows = useMemo(
+    () => (q.data ?? []).filter((r) => whoShows(who, r.buyer_kind)),
+    [q.data, who],
+  );
 
   const totals = useMemo(() => {
     const t = { jw: 0, ej: 0, byKind: {} as Record<string, number> };
@@ -114,15 +128,32 @@ export function JugsSoldReport({
       g.empty_jug += r.empty_jug;
       m.set(key, g);
     }
+    for (const p of parties.data ?? []) {
+      const kind: Row["buyer_kind"] = p.holder_kind === "outlet" ? "shop" : p.holder_kind;
+      if (!whoShows(who, kind)) continue;
+      const key = `${kind}|${p.holder_id}`;
+      if (!m.has(key))
+        m.set(key, {
+          key,
+          sold_on: from,
+          buyer_kind: kind,
+          buyer_id: p.holder_id,
+          buyer_name: p.holder_name,
+          buyer_code: p.holder_code,
+          jug_water: 0,
+          empty_jug: 0,
+        });
+    }
+    const everyone = (parties.data ?? []).length > 0;
     return [...m.values()]
-      .filter((r) => r.jug_water || r.empty_jug)
+      .filter((r) => everyone || r.jug_water || r.empty_jug)
       .sort(
         (a, b) =>
           ORDER.indexOf(a.buyer_kind) - ORDER.indexOf(b.buyer_kind) ||
           b.jug_water + b.empty_jug - (a.jug_water + a.empty_jug) ||
           a.buyer_name.localeCompare(b.buyer_name),
       );
-  }, [rows, view]);
+  }, [rows, view, parties.data, who, from]);
 
   const name = (r: Row) => (r.buyer_code ? `${r.buyer_name} (${r.buyer_code})` : r.buyer_name);
   const period = month ? monthLabel(month) : `${from} to ${to}`;
@@ -183,12 +214,28 @@ export function JugsSoldReport({
             ))}
           </div>
         </div>
+        <div>
+          <Label className="text-xs">People</Label>
+          <div className="flex flex-wrap rounded-md border p-0.5">
+            {WHO_OPTIONS.map(([v, text]) => (
+              <Button
+                key={v}
+                size="sm"
+                variant={who === v ? "default" : "ghost"}
+                className="h-8 px-4"
+                onClick={() => setWho(v)}
+              >
+                {text}
+              </Button>
+            ))}
+          </div>
+        </div>
         <div className="ml-auto">
           <ReportActions
             department={
               place === "Warehouse" ? "Warehouse Department" : "Quality Control Department"
             }
-            title={`Jugs Sold — ${period.toUpperCase()}`}
+            title={`Jugs Sold${WHO_TITLE[who]} — ${period.toUpperCase()}`}
             fileName={`jugs-sold-${from}-to-${to}`}
             columns={[
               { key: "sn", label: "S/N" },
