@@ -57,7 +57,9 @@ type TransferRow = {
   posted_by: string | null;
   received_by: string | null;
   notes: string | null;
+  moved_by?: string | null;
 };
+type Mover = { id: string; name: string; factory: string };
 
 // The other factory this Warehouse posts to (Kubwa <-> Lugbe), or none.
 export function useTransferPartner(factoryId: string | undefined) {
@@ -116,6 +118,20 @@ export function FactoryTransferDialog({
   const [tab, setTab] = useState("post");
   const [date, setDate] = useState(todayLagos());
   const [notes, setNotes] = useState("");
+  // The marketer taking the goods across (user, 2026-12-10), either factory.
+  const [movedBy, setMovedBy] = useState("none");
+  const movers = useQuery({
+    queryKey: ["factory-transfer-movers", factoryId],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "factory_transfer_movers" as never,
+        { p_factory: factoryId } as never,
+      );
+      if (error) return [] as Mover[]; // SQL not run yet
+      return (data ?? []) as unknown as Mover[];
+    },
+  });
   const [lines, setLines] = useState<Line[]>([{ product_id: "", quantity: 0 }]);
   const [clientRef, setClientRef] = useState(() => crypto.randomUUID());
   const update = (i: number, patch: Partial<Line>) =>
@@ -170,6 +186,7 @@ export function FactoryTransferDialog({
             to_factory_id: partner.id,
             transfer_date: date,
             notes: notes || null,
+            ...(movedBy !== "none" ? { moved_by_rep_id: movedBy } : {}),
             client_ref: clientRef,
             items: clean,
           },
@@ -183,6 +200,7 @@ export function FactoryTransferDialog({
       refresh();
       setLines([{ product_id: "", quantity: 0 }]);
       setNotes("");
+      setMovedBy("none");
       setClientRef(crypto.randomUUID());
       onDone();
     },
@@ -231,6 +249,22 @@ export function FactoryTransferDialog({
             <div>
               <Label>Date</Label>
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            </div>
+            <div>
+              <Label>Marketer moving the goods</Label>
+              <Select value={movedBy} onValueChange={setMovedBy}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select…" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">— Not a marketer —</SelectItem>
+                  {(movers.data ?? []).map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name} · {m.factory}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <div className="space-y-2">
@@ -355,6 +389,9 @@ export function FactoryTransferDialog({
                     <TableCell className="text-xs">
                       {r.posted_by ?? "—"}
                       {r.received_by ? ` → ${r.received_by}` : ""}
+                      {r.moved_by && (
+                        <div className="text-muted-foreground">Moved by {r.moved_by} (marketer)</div>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Badge variant={r.status === "cancelled" ? "destructive" : "secondary"}>
