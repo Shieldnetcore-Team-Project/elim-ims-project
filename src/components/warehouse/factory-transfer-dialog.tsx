@@ -128,8 +128,26 @@ export function FactoryTransferDialog({
         "factory_transfer_movers" as never,
         { p_factory: factoryId } as never,
       );
-      if (error) return [] as Mover[]; // SQL not run yet
-      return (data ?? []) as unknown as Mover[];
+      if (!error && (data as unknown as Mover[] | null)?.length) return data as unknown as Mover[];
+      // Before 20261210130000 is run (or if it fails): the marketers this
+      // account can read directly -- at least this factory's own.
+      const { data: reps } = await supabase
+        .from("sales_reps")
+        .select("id,full_name,factory_id")
+        .eq("kind", "rep")
+        .eq("status", "active")
+        .in("factory_id", [factoryId, partner.id])
+        .order("full_name");
+      return (reps ?? []).map((r) => ({
+        id: r.id,
+        name: r.full_name,
+        factory:
+          r.factory_id === factoryId
+            ? partner.code === "water"
+              ? "Lugbe"
+              : "Kubwa"
+            : partner.name.replace(/ Factory$/, ""),
+      }));
     },
   });
   const [lines, setLines] = useState<Line[]>([{ product_id: "", quantity: 0 }]);
