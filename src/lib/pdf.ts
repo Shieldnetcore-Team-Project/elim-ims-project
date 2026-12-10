@@ -32,6 +32,10 @@ export type InvoiceData = {
   grand_total: number;
   amount_paid: number;
   balance: number;
+  // Paid from the customer's advance on this invoice, and the advance they
+  // still have with us (user, 2026-12-10). Shown when there is any.
+  advance_used?: number;
+  advance_balance?: number | null;
   currency?: string;
   remarks?: string | null;
   sales_person?: string | null;
@@ -639,6 +643,8 @@ export async function generateInvoicePdf(
 ) {
   if (paper === "roll") {
     const paid = Number(data.amount_paid ?? 0);
+    const fromAdvance = Number(data.advance_used ?? 0);
+    const held = Number(data.advance_balance ?? 0);
     await generateRollReceiptPdf(
       {
         company: data.company,
@@ -661,11 +667,13 @@ export async function generateInvoicePdf(
         discount: data.discount,
         total: data.grand_total,
         extra:
-          paid > 0 && !data.is_pr
-            ? [
-                ["Amount paid", paid],
-                ["Balance", data.balance],
-              ]
+          !data.is_pr && (paid > 0 || fromAdvance > 0 || held > 0)
+            ? ([
+                ...(paid > 0 || fromAdvance > 0 ? [["Amount paid", paid]] : []),
+                ...(fromAdvance > 0 ? [["Paid from advance", fromAdvance]] : []),
+                ...(paid > 0 || fromAdvance > 0 ? [["Balance", data.balance]] : []),
+                ...(held > 0 ? [["Advance with us", held]] : []),
+              ] as [string, number][])
             : undefined,
         file_name: data.invoice_number,
         copy_labels: data.copy_labels,
@@ -782,7 +790,9 @@ export async function generateInvoicePdf(
       // No VAT line on any printout (user, 2026-11-03); the total still includes it.
       row("GRAND TOTAL", cur(data.grand_total), true, 10);
       row("Amount Paid", cur(data.amount_paid));
+      if ((data.advance_used ?? 0) > 0) row("Paid from Advance", cur(data.advance_used ?? 0));
       row("Balance Due", cur(data.balance), data.balance > 0);
+      if ((data.advance_balance ?? 0) > 0) row("Advance with Us", cur(data.advance_balance ?? 0), true);
     }
 
     doc.setFont("helvetica", "normal");

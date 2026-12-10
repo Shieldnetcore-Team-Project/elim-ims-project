@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { logAudit } from "@/lib/audit";
@@ -35,6 +35,7 @@ export function CustomerPaymentDialog({
   customerId,
   customerName,
   owed,
+  advance,
   sale,
   onDone,
 }: {
@@ -42,6 +43,8 @@ export function CustomerPaymentDialog({
   customerId: string;
   customerName: string;
   owed: number;
+  // The customer's advance held, when the caller has it; read here otherwise.
+  advance?: number;
   sale?: { id: string; invoice_number: string };
   // The sale is posted, so its products can take a discount / surcharge.
   adjustable?: boolean;
@@ -58,6 +61,20 @@ export function CustomerPaymentDialog({
   const [remarks, setRemarks] = useState("");
   // One key per dialog: a double-click replays the first result.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+
+  // Money already with us (user, 2026-12-10): supplies are taken from it
+  // automatically, so it must not be paid in again.
+  const held = useQuery({
+    queryKey: ["acct-customer-money", customerId],
+    enabled: advance === undefined && !!customerId,
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
+      const { data, error } = await (supabase as any).rpc("customer_money", { p_customer: customerId });
+      if (error) return null;
+      return data as { advance: number; owed: number } | null;
+    },
+  });
+  const advanceHeld = advance ?? Number(held.data?.advance ?? 0);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -97,6 +114,8 @@ export function CustomerPaymentDialog({
         "acct-sales",
         "acct-payments",
         "credit-sales",
+        "acct-customer-money",
+        "acct-customer-sales",
       ])
         qc.invalidateQueries({ queryKey: [key] });
       onDone();
@@ -115,6 +134,12 @@ export function CustomerPaymentDialog({
             ? `Against invoice ${sale.invoice_number}, which has ${money(owedNow)} unpaid.`
             : `${customerName} owes ${money(owed)} in total. The payment clears their oldest invoices first; anything more is kept as their advance.`}
         </p>
+        {advanceHeld > 0 && (
+          <p className="rounded-md border border-success/40 bg-success/10 p-2 text-sm">
+            {customerName} already has <b>{money(advanceHeld)}</b> with us (advance). Every new
+            supply is paid from it automatically -- record only money actually received now.
+          </p>
+        )}
         {sale && adjustable && (
           <Button
             type="button"

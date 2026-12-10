@@ -45,6 +45,8 @@ type Sale = {
   grand_total: number;
   discount: number | null;
   amount_paid: number;
+  // Taken from the customer's advance when it was posted.
+  credit_applied?: number | null;
   balance: number;
   status: string;
   is_pr: boolean;
@@ -121,6 +123,7 @@ export function CustomerActivityDialog({
       "acct-customer-payments",
       "acct-sales",
       "acct-payments",
+      "acct-customer-money",
     ])
       qc.invalidateQueries({ queryKey: [key] });
   };
@@ -132,7 +135,7 @@ export function CustomerActivityDialog({
       let q = supabase
         .from("sales")
         .select(
-          "id,invoice_number,sale_date,created_at,customer_id,grand_total,discount,amount_paid,balance,status,is_pr,sale_items(quantity,unit_price,jar_mode,products(name,unit))",
+          "id,invoice_number,sale_date,created_at,customer_id,grand_total,discount,amount_paid,credit_applied,balance,status,is_pr,sale_items(quantity,unit_price,jar_mode,products(name,unit))",
         )
         .eq("factory_id", factoryId)
         .is("deleted_at", null);
@@ -211,6 +214,20 @@ export function CustomerActivityDialog({
     .reduce((t, s) => t + Math.max(Number(s.balance), 0), 0);
   const isBilled = (s: Sale) => s.status === "posted" && !s.is_pr;
   const isOpen = (s: Sale) => isBilled(s) && Number(s.balance) > 0;
+  // Paid on an invoice = money paid on it + what came out of their advance.
+  const paidOn = (s: Sale) => Number(s.amount_paid) + Number(s.credit_applied ?? 0);
+
+  // Money the customer has with us (advance) -- user, 2026-12-10.
+  const money_ = useQuery({
+    queryKey: ["acct-customer-money", accountId],
+    enabled: open && !!accountId,
+    queryFn: async () => {
+      const { data, error } = await db.rpc("customer_money", { p_customer: accountId });
+      if (error) return null; // SQL not run yet
+      return data as { advance: number; owed: number } | null;
+    },
+  });
+  const advanceHeld = Number(money_.data?.advance ?? 0);
 
   const printReceipt = (p: Payment, action: "download" | "print") =>
     generateReceiptPdf(
@@ -238,7 +255,7 @@ export function CustomerActivityDialog({
   const shownPayments = (payments.data ?? []).filter((p) => inRange(p.payment_date));
   const live = shownSales.filter((s) => !["cancelled", "void", "reversed"].includes(s.status));
   const invoiced = live.reduce((t, s) => t + Number(s.grand_total), 0);
-  const paid = live.reduce((t, s) => t + Number(s.amount_paid), 0);
+  const paid = live.reduce((t, s) => t + paidOn(s), 0);
   const balance = live.reduce((t, s) => t + Number(s.balance), 0);
 
   return (
@@ -327,6 +344,11 @@ export function CustomerActivityDialog({
             <span>
               Balance: <b>{money(balance, currency)}</b>
             </span>
+            {advanceHeld > 0 && (
+              <span className="text-success" title="Paid in advance and not yet used: each new supply is taken from it first">
+                Advance with us: <b>{money(advanceHeld, currency)}</b>
+              </span>
+            )}
           </div>
         </div>
 
@@ -384,7 +406,14 @@ export function CustomerActivityDialog({
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">{money(s.amount_paid, currency)}</TableCell>
+                  <TableCell className="text-right">
+                    {money(paidOn(s), currency)}
+                    {Number(s.credit_applied ?? 0) > 0 && (
+                      <div className="text-xs text-muted-foreground">
+                        {money(Number(s.credit_applied), currency)} from advance
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell className="text-right font-medium">
                     {money(s.balance, currency)}
                   </TableCell>
@@ -514,6 +543,7 @@ export function CustomerActivityDialog({
             customerId={(paying === "account" ? accountId : paying.customer_id) ?? ""}
             customerName={customer ?? "Walk-in"}
             owed={paying === "account" ? owedAll : Number(paying.balance)}
+            advance={advanceHeld}
             sale={
               paying === "account"
                 ? undefined

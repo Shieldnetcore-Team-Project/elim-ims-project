@@ -216,6 +216,8 @@ export async function printSaleInvoice(
     amount_paid: sum("amount_paid"),
     balance: sum("balance"),
   };
+  // Taken from the customer's advance when it was posted (_post_sale).
+  const advanceUsed = sum("credit_applied");
   const remarks = visibleInvoiceRemarks([
     ...sales.map((x) => x.remarks as string | null),
     // The slim slip only: not below the invoice (user, 2026-11-09).
@@ -248,8 +250,15 @@ export async function printSaleInvoice(
     registered: boolean;
     phone: string | null;
     address: string | null;
+    credit_balance?: number;
   } | null;
   const isDistributor = !!customer?.registered;
+  // Money the customer has with us now (user, 2026-12-10): on every invoice
+  // of a customer with an account, both factories.
+  const advance = {
+    advance_used: advanceUsed,
+    advance_balance: customer ? Number(customer.credit_balance ?? 0) : null,
+  };
   // The customer's account first, so details entered later reach old invoices
   // too (user, 2026-11-09); a walk-in has only what was typed at the sale.
   const billedTo = {
@@ -278,6 +287,7 @@ export async function printSaleInvoice(
         delivery_method: delivery,
         items: lines,
         ...totals,
+        ...advance,
         vat_rate: settings?.vat_rate ?? null,
         remarks,
         is_pr: s.is_pr,
@@ -311,6 +321,7 @@ export async function printSaleInvoice(
       customer: billedTo,
       items: lines,
       ...totals,
+      ...advance,
       currency: settings?.currency ?? "NGN",
       remarks,
       is_pr: s.is_pr,

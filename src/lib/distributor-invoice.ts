@@ -36,6 +36,10 @@ export type DistributorInvoiceData = {
   grand_total: number;
   amount_paid: number;
   balance: number;
+  // Paid from the customer's advance on this invoice, and the advance they
+  // still have with us (user, 2026-12-10). Shown when there is any.
+  advance_used?: number;
+  advance_balance?: number | null;
   remarks?: string | null;
   is_pr?: boolean;
   document_title?: string;
@@ -267,7 +271,13 @@ export async function generateDistributorInvoicePdf(
             : []),
           ["Total", `N${fig(data.grand_total)}`],
           ["Amount Paid", `N${fig(data.amount_paid)}`],
+          ...((data.advance_used ?? 0) > 0
+            ? ([["Paid from Advance", `N${fig(data.advance_used ?? 0)}`]] as [string, string][])
+            : []),
           ["Balance Due", `N${fig(data.balance)}`],
+          ...((data.advance_balance ?? 0) > 0
+            ? ([["Advance with Us", `N${fig(data.advance_balance ?? 0)}`]] as [string, string][])
+            : []),
         ];
   if (y + totals.length * tRow + 70 > H) {
     doc.addPage();
