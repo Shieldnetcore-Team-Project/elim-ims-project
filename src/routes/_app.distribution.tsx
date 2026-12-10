@@ -2623,6 +2623,8 @@ type AccountSummary = {
   // Rule A (20261103210000): jugs that went out and haven't come back.
   jugs_owed?: number;
   jugs_owed_value?: number;
+  // Customers' credit brought forward, Lugbe (20261210100000).
+  credit_bf?: number;
   net_balance_owed: number;
 };
 
@@ -3677,6 +3679,10 @@ export function RepAccountView({
   const rows: { label: string; value: number; strong?: boolean }[] = s
     ? [
         { label: "Goods out (dispatched value)", value: s.goods_out_value },
+        // Lugbe: the account starts from the customers' credit b/f (30 Nov).
+        ...(Number(s.credit_bf ?? 0) !== 0
+          ? [{ label: "Add: customers' credit brought forward", value: Number(s.credit_bf ?? 0) }]
+          : []),
         { label: "Less: accepted returns", value: -s.accepted_only_value },
         { label: "Less: damage/rejects written off", value: -s.written_off_value },
         // Old jug credits (before 2026-11-03), only where there are any.
