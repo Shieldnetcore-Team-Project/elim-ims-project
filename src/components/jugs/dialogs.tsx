@@ -950,7 +950,10 @@ export function CustomerUnsoldDialog({
                   <SelectValue placeholder={customers.isLoading ? "Loading…" : "Choose"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {shown.slice(0, 200).map((c) => (
+                  {/* Every distributor, no cap: Kubwa has over 200, and a cap of
+                      200 dropped Sky-blis, Jomels and the rest past it (user,
+                      2026-12-11). */}
+                  {shown.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.name}
                       {c.phone ? ` · ${c.phone}` : ""}
