@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/metrics";
 import { money } from "@/lib/format";
 import { byEventDate } from "@/lib/ledger-dates";
+import { lagosDay } from "@/lib/dates";
 
 // Customer account = the append-only ledger (customer_account_transactions)
 // plus the summary view built on it. These tables/views were added after the
@@ -97,7 +98,7 @@ export function useCustomerAccount(customerId: string | undefined) {
     enabled,
     queryFn: async () => {
       const db = supabase as any;
-      const [summaryRes, ledger, pendingRes, paid, sold] = await Promise.all([
+      const [summaryRes, ledger, pendingRes, paid, sold, bfDebts] = await Promise.all([
         db.from("customer_account_summary").select("*").eq("customer_id", customerId).maybeSingle(),
         fetchAll<LedgerTxn>(
           (a, b) =>
@@ -136,6 +137,14 @@ export function useCustomerAccount(customerId: string | undefined) {
               .order("id")
               .range(a, b) as any,
         ),
+        // Balances brought forward (debts with no invoice) are dated the day
+        // they were owed, so they stand at the top of the statement.
+        db
+          .from("debts")
+          .select("id,created_at")
+          .eq("customer_id", customerId)
+          .is("sale_id", null)
+          .then((r: { data: { id: string; created_at: string }[] | null }) => r.data ?? []),
       ]);
       if (summaryRes.error) throw summaryRes.error;
       if (pendingRes.error) throw pendingRes.error;
@@ -169,6 +178,12 @@ export function useCustomerAccount(customerId: string | undefined) {
         entries,
         new Map(paid.map((p) => [p.id, p.payment_date])),
         new Map(sold.map((s) => [s.id, s.sale_date])),
+        new Map(
+          (bfDebts as { id: string; created_at: string }[]).map((d) => [
+            d.id,
+            lagosDay(new Date(d.created_at)),
+          ]),
+        ),
       );
       const pendingSales: PendingSale[] = ((pendingRes.data ?? []) as any[]).map((p) => ({
         ...p,
@@ -350,6 +365,10 @@ export function buildDisplayRows(
     } else if (r.txn_type === "DEBT_SETTLEMENT") {
       amount = r.cash_paid;
       sign = "+";
+    } else if (r.txn_type === "OPENING_BALANCE" && r.description?.startsWith("Balance brought forward")) {
+      // e.g. "Balance brought forward (28 Oct 2026)": the amount is the line's own
+      amount = Math.abs(r.debt_delta) || Math.abs(r.credit_delta) || r.amount;
+      sign = r.credit_delta > 0 && r.debt_delta === 0 ? "+" : "";
     } else if (r.txn_type === "OPENING_BALANCE") {
       const parts: string[] = [];
       if (r.credit_after > 0) parts.push(`advance ${money(r.credit_after)}`);
@@ -407,6 +426,10 @@ export type StatementTotals = {
   advanceUsed: number;
   adjustmentsCredit: number;
   adjustmentsDebt: number;
+  // Balances brought forward standing at the top of this period's lines
+  // (loaded later, dated the day they were owed): summed with the opening.
+  bfCredit: number;
+  bfDebt: number;
 };
 
 export type Statement = {
@@ -476,6 +499,8 @@ export function buildStatement(
           : 0,
       ),
     ),
+    bfCredit: r2(sum((r) => (r.txn_type === "OPENING_BALANCE" ? r.credit_delta : 0))),
+    bfDebt: r2(sum((r) => (r.txn_type === "OPENING_BALANCE" ? r.debt_delta : 0))),
   };
 
   return {

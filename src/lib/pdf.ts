@@ -1896,8 +1896,9 @@ export async function generateCustomerStatementPdf(
 
   // Position summary. Advance and debt are always separate lines — never netted.
   const summary: [string, string][] = [
-    ["Advance brought forward", cur(st.opening.credit)],
-    ["Debt brought forward", cur(st.opening.debt)],
+    // Includes balances brought forward standing at the top of the lines.
+    ["Advance brought forward", cur(st.opening.credit + (st.totals.bfCredit ?? 0))],
+    ["Debt brought forward", cur(st.opening.debt + (st.totals.bfDebt ?? 0))],
     ["Advance received", cur(st.totals.advanceReceived)],
     ["Goods collected", cur(st.totals.goodsCollected)],
     ["Advance used", cur(st.totals.advanceUsed)],

@@ -519,7 +519,21 @@ export function FinanceOverview({ factoryId }: { factoryId: string }) {
                   );
                 })}
               </div>
+            </CardContent>
+          </Card>
 
+          {/* Straight after the channels (user, 2026-12-11): accounts are
+              checked without scrolling past the records list. */}
+          <CustomerAccountsCard factoryId={factoryId} />
+
+          <Card className="rounded-2xl">
+            <CardHeader>
+              <CardTitle>Payment records</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Every payment in and out — {from} to {to}.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-5">
               <div className="flex flex-wrap items-end gap-3">
                 <div className="w-44">
                   <Label className="text-xs">Channel</Label>
@@ -627,8 +641,6 @@ export function FinanceOverview({ factoryId }: { factoryId: string }) {
               )}
             </CardContent>
           </Card>
-
-          <CustomerAccountsCard factoryId={factoryId} />
 
           <Card className="rounded-2xl">
             <CardHeader>
