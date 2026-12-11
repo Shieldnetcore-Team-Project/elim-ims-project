@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { usePermissions } from "@/lib/permissions";
+import { useDistributors } from "@/lib/distributors";
 import { logAudit } from "@/lib/audit";
 import { EditCustomerContactButton } from "@/components/customers/edit-customer-contact";
 import { Button } from "@/components/ui/button";
@@ -17,8 +18,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Plus, Search } from "lucide-react";
-
-type Distributor = { id: string; name: string; phone: string | null; sales_rep_id: string | null };
 
 // Warehouse "Post → Distributors", step 1: pick the distributor (a registered
 // customer), or add one on the spot. Step 2 is the sale form preset to them,
@@ -40,19 +39,8 @@ export function DistributorPicker({
   const [address, setAddress] = useState("");
   const [repId, setRepId] = useState("none");
 
-  const distributors = useQuery({
-    queryKey: ["customers", "distributors", factoryId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("customers")
-        .select("id,name,phone,sales_rep_id")
-        .eq("factory_id", factoryId)
-        .eq("registered", true)
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as Distributor[];
-    },
-  });
+  // Same list as every other distributor picker (lib/distributors).
+  const distributors = useDistributors(factoryId);
   const marketers = useQuery({
     queryKey: ["distributor-picker-reps", factoryId],
     queryFn: async () => {
@@ -144,7 +132,8 @@ export function DistributorPicker({
                   <span className="text-xs text-muted-foreground">
                     {[
                       d.phone,
-                      marketerName(d.sales_rep_id) && `under ${marketerName(d.sales_rep_id)}`,
+                      (d.marketer ?? marketerName(d.sales_rep_id)) &&
+                        `under ${d.marketer ?? marketerName(d.sales_rep_id)}`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

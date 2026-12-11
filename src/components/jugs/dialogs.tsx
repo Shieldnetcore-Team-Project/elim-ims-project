@@ -35,6 +35,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CountInput, fmtDateTime } from "@/components/preform/shared";
 import { db, rpc, useUserNames } from "@/components/preform/api";
+import { distributorsKey, fetchDistributors, useDistributors } from "@/lib/distributors";
 import { formatDay } from "@/lib/jug-accountability";
 import { localDay } from "@/lib/production-shift";
 import { LastSuppliedPanel, useLastSupplied } from "@/components/warehouse/last-supplied";
@@ -120,21 +121,8 @@ export function RecordReturnDialog({
           : "",
   );
   const [holderKind, holderId] = holder.split(":") as ["rep" | "customer" | "", string];
-  const distributors = useQuery({
-    queryKey: ["jug", "distributors", factoryId],
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("customers")
-        .select("id,name,phone")
-        .eq("factory_id", factoryId)
-        .eq("registered", true)
-        .is("sales_rep_id", null)
-        .is("removed_at", null)
-        .order("name");
-      if (error) return [];
-      return (data ?? []) as { id: string; name: string; phone: string | null }[];
-    },
-  });
+  // Same distributor list as Post › Distributors (lib/distributors).
+  const distributors = useDistributors(factoryId);
   // Old Jug / New Jug (20261023190000) first; the person returning picks one.
   const [typeId, setTypeId] = useState(initialTypeId ?? "");
   const jugTypes = [...types].sort(
@@ -212,6 +200,7 @@ export function RecordReturnDialog({
                       <SelectItem key={c.id} value={`customer:${c.id}`}>
                         {c.name}
                         {c.phone ? ` · ${c.phone}` : ""}
+                        {c.marketer ? ` · under ${c.marketer}` : ""}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -347,26 +336,8 @@ export function ReceiveUnsoldDialog({
   const marketers = allMarketers.filter((m) => m.kind !== "outlet");
   // One list: every marketer and every Distributor/Office Delivery customer
   // (user, 2026-11-04).
-  const distributors = useQuery({
-    queryKey: ["jug", "customers", factoryId, true],
-    queryFn: async () => {
-      const { data, error } = await db
-        .from("customers")
-        .select("id,name,phone,registered,sales_rep_id")
-        .eq("factory_id", factoryId)
-        .is("removed_at", null)
-        .order("name");
-      if (error) throw error;
-      return (
-        (data ?? []) as {
-          id: string;
-          name: string;
-          registered: boolean;
-          sales_rep_id: string | null;
-        }[]
-      ).filter((c) => c.registered && !c.sales_rep_id);
-    },
-  });
+  // Same distributor list as Post › Distributors (lib/distributors).
+  const distributors = useDistributors(factoryId);
   const [party, setParty] = useState(
     presetCustomerId ? `cust:${presetCustomerId}` : presetRepId ? `rep:${presetRepId}` : "",
   );
@@ -392,6 +363,7 @@ export function ReceiveUnsoldDialog({
             {(distributors.data ?? []).map((c) => (
               <SelectItem key={c.id} value={`cust:${c.id}`}>
                 {c.name}
+                {c.marketer ? ` · under ${c.marketer}` : ""}
               </SelectItem>
             ))}
           </SelectGroup>
@@ -805,36 +777,21 @@ export function CustomerUnsoldDialog({
   const productList = (products.data ?? []).filter((p) => mine(p.name));
   const productOf = (id: string) => (products.data ?? []).find((p) => p.id === id);
   const customers = useQuery({
-    queryKey: ["jug", "customers", factoryId, distributorsOnly],
+    // Distributor/Office Delivery returns use the same list as Warehouse ›
+    // Post › Distributors (lib/distributors); otherwise every customer.
+    queryKey: distributorsOnly
+      ? distributorsKey(factoryId)
+      : (["jug", "customers", factoryId] as const),
     queryFn: async () => {
-      // Distributor/Office Delivery returns list the same people Warehouse ›
-      // Post › Distributors lists (user, 2026-12-11: Sky-blis was postable but
-      // missing here): every registered customer, removed or not, except a
-      // customer under an active marketer (that marketer's return).
-      let query = db
+      if (distributorsOnly) return fetchDistributors(factoryId);
+      const { data, error } = await db
         .from("customers")
-        .select("id,name,phone,registered,sales_rep_id")
+        .select("id,name,phone")
         .eq("factory_id", factoryId)
+        .is("removed_at", null)
         .order("name");
-      if (!distributorsOnly) query = query.is("removed_at", null);
-      const { data, error } = await query;
       if (error) throw error;
-      const rows = (data ?? []) as {
-        id: string;
-        name: string;
-        phone: string | null;
-        registered: boolean;
-        sales_rep_id: string | null;
-      }[];
-      if (!distributorsOnly) return rows;
-      const { data: reps } = await db
-        .from("sales_reps")
-        .select("id")
-        .eq("factory_id", factoryId)
-        .eq("kind", "rep")
-        .eq("status", "active");
-      const activeRep = new Set(((reps ?? []) as { id: string }[]).map((r) => r.id));
-      return rows.filter((c) => c.registered && (!c.sales_rep_id || !activeRep.has(c.sales_rep_id)));
+      return (data ?? []) as { id: string; name: string; phone: string | null }[];
     },
   });
   const k = search.trim().toLowerCase();
