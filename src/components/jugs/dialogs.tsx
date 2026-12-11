@@ -807,12 +807,17 @@ export function CustomerUnsoldDialog({
   const customers = useQuery({
     queryKey: ["jug", "customers", factoryId, distributorsOnly],
     queryFn: async () => {
-      const { data, error } = await db
+      // Distributor/Office Delivery returns list the same people Warehouse ›
+      // Post › Distributors lists (user, 2026-12-11: Sky-blis was postable but
+      // missing here): every registered customer, removed or not, except a
+      // customer under an active marketer (that marketer's return).
+      let query = db
         .from("customers")
         .select("id,name,phone,registered,sales_rep_id")
         .eq("factory_id", factoryId)
-        .is("removed_at", null)
         .order("name");
+      if (!distributorsOnly) query = query.is("removed_at", null);
+      const { data, error } = await query;
       if (error) throw error;
       const rows = (data ?? []) as {
         id: string;
@@ -821,7 +826,15 @@ export function CustomerUnsoldDialog({
         registered: boolean;
         sales_rep_id: string | null;
       }[];
-      return distributorsOnly ? rows.filter((c) => c.registered && !c.sales_rep_id) : rows;
+      if (!distributorsOnly) return rows;
+      const { data: reps } = await db
+        .from("sales_reps")
+        .select("id")
+        .eq("factory_id", factoryId)
+        .eq("kind", "rep")
+        .eq("status", "active");
+      const activeRep = new Set(((reps ?? []) as { id: string }[]).map((r) => r.id));
+      return rows.filter((c) => c.registered && (!c.sales_rep_id || !activeRep.has(c.sales_rep_id)));
     },
   });
   const k = search.trim().toLowerCase();
