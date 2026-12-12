@@ -752,8 +752,8 @@ export async function generateInvoicePdf(
     y += fz(12);
 
     left(`Customer: ${data.customer.name || "Walk-in"}`, 11);
-    if (data.customer.phone) left(data.customer.phone, 11);
-    if (data.customer.address) left(data.customer.address, 11);
+    if (data.customer.phone) left(`Contact: ${data.customer.phone}`, 11);
+    if (data.customer.address) left(`Address: ${data.customer.address}`, 11);
 
     doc.line(M, y, W - M, y);
     y += fz(12);
@@ -807,6 +807,12 @@ export async function generateInvoicePdf(
     y += 6;
     doc.setFont("helvetica", "bold");
     centred("Thank you for your patronage!", 14);
+    y += 12;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(fz(8));
+    doc.line(M, y, M + 170, y);
+    y += fz(12);
+    doc.text("Authorized Signature", M, y);
 
     return y;
   };
