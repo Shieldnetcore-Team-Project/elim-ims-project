@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { num } from "@/lib/format";
-import { WHO_OPTIONS, WHO_TITLE, whoShows, type JugParty, type Who } from "@/lib/jug-who";
+import { WHO_OPTIONS, WHO_TITLE, whoShows, type Who } from "@/lib/jug-who";
 
 // Jugs sold in a month (user, 2026-11-16: "a place where you can get the total
 // of the jugs we sold for the month ... under report tab", on Quality Control
@@ -90,15 +90,6 @@ export function JugsSoldReport({
           })),
       ),
   });
-  // Everyone, with 0 where they bought none (user, 2026-12-10).
-  const parties = useQuery({
-    queryKey: ["jugs-sold-parties", factoryId, from, to],
-    enabled: ok,
-    queryFn: () =>
-      rpc<JugParty[]>("jug_party_list", { p_factory: factoryId, p_from: from, p_to: to }).catch(
-        () => [] as JugParty[],
-      ),
-  });
   const rows = useMemo(
     () => (q.data ?? []).filter((r) => whoShows(who, r.buyer_kind)),
     [q.data, who],
@@ -128,32 +119,16 @@ export function JugsSoldReport({
       g.empty_jug += r.empty_jug;
       m.set(key, g);
     }
-    for (const p of parties.data ?? []) {
-      const kind: Row["buyer_kind"] = p.holder_kind === "outlet" ? "shop" : p.holder_kind;
-      if (!whoShows(who, kind)) continue;
-      const key = `${kind}|${p.holder_id}`;
-      if (!m.has(key))
-        m.set(key, {
-          key,
-          sold_on: from,
-          buyer_kind: kind,
-          buyer_id: p.holder_id,
-          buyer_name: p.holder_name,
-          buyer_code: p.holder_code,
-          jug_water: 0,
-          empty_jug: 0,
-        });
-    }
-    const everyone = (parties.data ?? []).length > 0;
+    // Only buyers with jugs in the period (user, 2026-12-14).
     return [...m.values()]
-      .filter((r) => everyone || r.jug_water || r.empty_jug)
+      .filter((r) => r.jug_water || r.empty_jug)
       .sort(
         (a, b) =>
           ORDER.indexOf(a.buyer_kind) - ORDER.indexOf(b.buyer_kind) ||
           b.jug_water + b.empty_jug - (a.jug_water + a.empty_jug) ||
           a.buyer_name.localeCompare(b.buyer_name),
       );
-  }, [rows, view, parties.data, who, from]);
+  }, [rows, view]);
 
   const name = (r: Row) => (r.buyer_code ? `${r.buyer_name} (${r.buyer_code})` : r.buyer_name);
   const period = month ? monthLabel(month) : `${from} to ${to}`;

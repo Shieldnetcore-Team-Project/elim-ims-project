@@ -360,8 +360,8 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     if (!e.buyer_id || (e.buyer_kind !== "rep" && e.buyer_kind !== "shop")) continue;
     jugTotal(e.buyer_id, e.buyer_name, e.buyer_code).empties_sold += n(e.empty_jug);
   }
-  // Every marketer and the shop, even with nothing in the period (user,
-  // 2026-12-10); their kind from the party list.
+  // Marketers and the shop, their kind from the party list; whoever has no jug
+  // activity is dropped below (user, 2026-12-14).
   const kindOf = new Map<string, string>();
   for (const p of parties.data ?? []) {
     kindOf.set(p.holder_id, p.holder_kind);
@@ -405,10 +405,11 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     .filter(
       (r) =>
         whoShows(who, r.kind) &&
-        // Without the party list (SQL not run yet): only who had activity.
-        ((parties.data ?? []).length > 0 ||
-          n(r.opening) ||
+        // Only who has jug activity: jugs moved, sold or still held (user,
+        // 2026-12-14: "not every body in the system").
+        (n(r.opening) ||
           n(r.loaded) ||
+          n(r.jug_water_sold) ||
           n(r.returned) ||
           n(r.received) ||
           n(r.outstanding) ||
@@ -542,11 +543,11 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
       g[k] = n(g[k]) + n(r[k]);
     if ((r.last_collected ?? "") > (g.last_collected ?? "")) g.last_collected = r.last_collected;
   }
-  // Everyone on the list, 0 where nothing came back (user, 2026-12-10).
+  // Whoever holds jugs but returned none in the period is listed too.
   const seenHolders = new Set((collected.data ?? []).map((r) => r.holder_id).filter(Boolean));
   for (const p of parties.data ?? []) {
-    if (seenHolders.has(p.holder_id)) continue;
-    const name = p.holder_name.trim().replace(/s+/g, " ");
+    if (!n(p.held) || seenHolders.has(p.holder_id)) continue;
+    const name = p.holder_name.trim().replace(/\s+/g, " ");
     const key = `${p.holder_kind}|${p.holder_code ?? ""}|${name.toLowerCase()}`;
     if (collectedRows.has(key)) continue;
     collectedRows.set(key, {
@@ -582,7 +583,18 @@ export function QcReportsTab({ factoryId }: { factoryId: string }) {
     ],
     sum: ["collected", "awaiting", "at_qc", "posted", "received", "damaged", "not_returned"],
     rows: [...collectedRows.values()]
-      .filter((r) => whoShows(who, r.holder_kind))
+      .filter(
+        (r) =>
+          whoShows(who, r.holder_kind) &&
+          // Only who has jug activity (user, 2026-12-14).
+          (n(r.collected) ||
+            n(r.awaiting_count) ||
+            n(r.at_qc) ||
+            n(r.posted_to_pm) ||
+            n(r.received_by_pm) ||
+            n(r.damaged) ||
+            n(r.not_returned)),
+      )
       .sort(
         (a, b) =>
           Number(a.holder_kind === "outlet") - Number(b.holder_kind === "outlet") ||
