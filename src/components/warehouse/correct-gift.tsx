@@ -4,6 +4,8 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { StockShortNotice } from "@/components/warehouse/stock-short";
 import { useMyProductMatcher } from "@/lib/product-rules";
 import {
   CorrectionDateReason,
@@ -137,6 +139,12 @@ function CorrectGiftForm({
   const update = (key: number, patch: { product_id?: string; quantity?: number }) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  const short = shortLines(
+    lines.filter((l) => !locked(l.product_id)),
+    products,
+    stockOf,
+  );
+
   const run = useMutation({
     mutationFn: async () => {
       const clean = lines.filter((l) => l.product_id && l.quantity > 0);
@@ -265,9 +273,13 @@ function CorrectGiftForm({
             onChange={(e) => setNotes(e.target.value)}
           />
         </div>
+        <StockShortNotice short={short} />
       </div>
       <DialogFooter>
-        <Button onClick={() => run.mutate()} disabled={run.isPending || !reason.trim()}>
+        <Button
+          onClick={() => run.mutate()}
+          disabled={run.isPending || !reason.trim() || short.length > 0}
+        >
           {run.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Repost corrected
         </Button>

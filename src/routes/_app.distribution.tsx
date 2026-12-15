@@ -68,6 +68,8 @@ import {
   Printer,
 } from "lucide-react";
 import { money, num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { ReturnTooMuchNotice, StockShortNotice } from "@/components/warehouse/stock-short";
 import { exportCsv } from "@/lib/export";
 import { toast } from "sonner";
 import { useRealtimeInvalidate } from "@/lib/realtime";
@@ -847,6 +849,11 @@ function NewDispatchDialog({
     [lines, carriedLines, products, allProducts],
   );
 
+  // Never more than the Warehouse has (user, 2026-12-15).
+  const short = shortLines([...lines, ...carriedLines], products, (id) =>
+    Number(products.find((p) => p.id === id)?.current_stock ?? 0),
+  );
+
   const submit = useMutation({
     mutationFn: async () => {
       if (!repId) throw new Error(`Select a ${holderLabel.toLowerCase()}`);
@@ -1014,9 +1021,10 @@ function NewDispatchDialog({
             <span>{money(total)}</span>
           </div>
         )}
+        <StockShortNotice short={short} />
       </div>
       <DialogFooter>
-        <Button onClick={() => submit.mutate()} disabled={submit.isPending}>
+        <Button onClick={() => submit.mutate()} disabled={submit.isPending || short.length > 0}>
           {submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Post dispatch
         </Button>
@@ -1058,6 +1066,7 @@ function useDispatchPickers(factoryId: string) {
   });
   const products = useQuery({
     queryKey: ["dist-products", factoryId],
+    refetchOnMount: "always",
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
@@ -1757,6 +1766,7 @@ function CorrectDispatchDialog({
   const stockOf = (pid: string) =>
     Number(products.find((p) => p.id === pid)?.current_stock ?? 0) +
     original.filter((l) => l.product_id === pid).reduce((s, l) => s + l.quantity, 0);
+  const short = shortLines(lines, products, stockOf);
 
   const run = useMutation({
     mutationFn: async () => {
@@ -1817,9 +1827,13 @@ function CorrectDispatchDialog({
             typed
           />
         </div>
+        <StockShortNotice short={short} />
       </div>
       <DialogFooter>
-        <Button onClick={() => run.mutate()} disabled={run.isPending || !reason.trim()}>
+        <Button
+          onClick={() => run.mutate()}
+          disabled={run.isPending || !reason.trim() || short.length > 0}
+        >
           {run.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Repost corrected
         </Button>
@@ -2158,6 +2172,7 @@ function LogReturnDialog({
   });
   const stockOf = (pid: string) =>
     Number(repStock.data?.find((r) => r.product_id === pid)?.quantity ?? 0);
+  const short = repId && repStock.data ? shortLines(lines, products, stockOf) : [];
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -2226,13 +2241,18 @@ function LogReturnDialog({
             typed
           />
         </div>
+        <ReturnTooMuchNotice
+          holderId={repId}
+          holderName={reps.find((r) => r.id === repId)?.full_name ?? "the marketer"}
+          short={short}
+        />
         <div>
           <Label>Notes</Label>
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
       </div>
       <DialogFooter>
-        <Button onClick={() => submit.mutate()} disabled={submit.isPending}>
+        <Button onClick={() => submit.mutate()} disabled={submit.isPending || short.length > 0}>
           {submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Log return
         </Button>

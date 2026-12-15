@@ -38,6 +38,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Plus, Eye, Ban, Undo2, Loader2, Trash2 } from "lucide-react";
 import { num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { ReturnTooMuchNotice } from "@/components/warehouse/stock-short";
 import { toast } from "sonner";
 import { logAudit } from "@/lib/audit";
 import { QuickAddProductDialog, ADD_NEW_ITEM } from "@/components/shared/quick-add-item";
@@ -728,6 +730,8 @@ function CreateReturnDialog({
   const removeLine = (i: number) => setLines((prev) => prev.filter((_, idx) => idx !== i));
 
   const validLines = lines.filter((l) => l.product_id && l.quantity > 0);
+  // More than the marketer holds: say what took it down (user, 2026-12-15).
+  const tooMuch = isMarketerReturn && repStock.data ? shortLines(validLines, products, heldBy) : [];
   const linesReady = lines.length > 0 && validLines.length === lines.length;
 
   const submit = useMutation({
@@ -950,6 +954,11 @@ function CreateReturnDialog({
             <Plus className="h-3.5 w-3.5" /> Add product
           </Button>
         </div>
+        <ReturnTooMuchNotice
+          holderId={repId}
+          holderName={marketers.find((m) => m.id === repId)?.full_name ?? "the marketer"}
+          short={tooMuch}
+        />
         <div>
           <Label>Reason</Label>
           <Textarea
@@ -968,7 +977,7 @@ function CreateReturnDialog({
       </div>
       <DialogFooter>
         <Button
-          disabled={submit.isPending || !linesReady}
+          disabled={submit.isPending || !linesReady || tooMuch.length > 0}
           onClick={() => submit.mutate()}
           className="gap-2"
         >

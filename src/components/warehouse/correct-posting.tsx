@@ -4,6 +4,8 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { StockShortNotice } from "@/components/warehouse/stock-short";
 import { Button } from "@/components/ui/button";
 import {
   DialogContent,
@@ -185,6 +187,8 @@ function CorrectDispatchForm({
   const update = (key: number, patch: Partial<DispatchLine>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
+  const short = shortLines(lines, products, stockOf);
+
   const run = useMutation({
     mutationFn: async () => {
       const clean = lines.filter((l) => l.product_id && l.quantity > 0);
@@ -325,9 +329,13 @@ function CorrectDispatchForm({
             <Plus className="h-4 w-4" /> Add product
           </Button>
         </div>
+        <StockShortNotice short={short} />
       </div>
       <DialogFooter>
-        <Button onClick={() => run.mutate()} disabled={run.isPending || !reason.trim()}>
+        <Button
+          onClick={() => run.mutate()}
+          disabled={run.isPending || !reason.trim() || short.length > 0}
+        >
           {run.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Repost corrected
         </Button>
@@ -479,6 +487,8 @@ function CorrectForm({
   const update = (key: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.unit_price, 0);
+
+  const short = shortLines(lines, products, stockOf);
 
   const run = useMutation({
     mutationFn: async () => {
@@ -652,9 +662,13 @@ function CorrectForm({
             <span className="font-semibold">{num(Math.max(subtotal - discount, 0))}</span>
           </div>
         </div>
+        <StockShortNotice short={short} />
       </div>
       <DialogFooter>
-        <Button onClick={() => run.mutate()} disabled={run.isPending || !reason.trim()}>
+        <Button
+          onClick={() => run.mutate()}
+          disabled={run.isPending || !reason.trim() || short.length > 0}
+        >
           {run.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Repost corrected
         </Button>

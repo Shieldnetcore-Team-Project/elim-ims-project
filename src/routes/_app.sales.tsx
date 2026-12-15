@@ -59,6 +59,8 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { money, num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { StockShortNotice } from "@/components/warehouse/stock-short";
 import { toast } from "sonner";
 import { generateInvoicePdf } from "@/lib/pdf";
 import { INVOICE_COMPANY_NAME, printSaleInvoice, printShopSaleSlips } from "@/lib/invoice";
@@ -1840,6 +1842,7 @@ export function PosDialog({
   const settings = useFactorySettings(factoryId);
   const products = useQuery({
     queryKey: ["products-active", factoryId],
+    refetchOnMount: "always",
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
@@ -2155,6 +2158,20 @@ export function PosDialog({
   // What actually gets sold -- excludes lines the user has cleared to 0
   // while editing but hasn't removed or refilled yet.
   const sellableCart = useMemo(() => cart.filter((c) => c.quantity > 0), [cart]);
+  // A Warehouse posting keeps the figure typed and is refused while it is
+  // more than the stock, never quietly cut down to it (user, 2026-12-15).
+  const fromWarehouse = !repMode && !retailMode;
+  const short = fromWarehouse
+    ? shortLines(
+        sellableCart,
+        cart.map((c) => ({
+          id: c.product_id,
+          name: products.data?.find((p) => p.id === c.product_id)?.name ?? c.name,
+          unit: c.unit,
+        })),
+        (id) => cart.find((c) => c.product_id === id)?.stock ?? 0,
+      )
+    : [];
 
   // Every new sale (shop, Warehouse posting, van) says what happens to a
   // dispenser's jug: water only (empty in), water + jug, or return later
@@ -2275,7 +2292,7 @@ export function PosDialog({
         const others = prev
           .filter((x) => x.product_id === c.product_id && lineKey(x) !== key)
           .reduce((t, x) => t + x.quantity, 0);
-        const q = Math.max(0, Math.min(qty, c.stock - others));
+        const q = Math.max(0, fromWarehouse ? qty : Math.min(qty, c.stock - others));
         return { ...c, quantity: q };
       }),
     );
@@ -2574,7 +2591,7 @@ export function PosDialog({
                     <TableCell>
                       <MoneyInput
                         min={0}
-                        max={c.stock}
+                        max={fromWarehouse ? undefined : c.stock}
                         value={c.quantity}
                         onChange={(v) => updateQty(lineKey(c), v)}
                         className="h-8"
@@ -3003,6 +3020,11 @@ export function PosDialog({
         </div>
       </div>
 
+      {short.length > 0 && (
+        <div className="shrink-0 px-6 pb-3">
+          <StockShortNotice short={short} />
+        </div>
+      )}
       <DialogFooter className="shrink-0 border-t px-6 py-4">
         <Button
           variant="outline"
@@ -3013,7 +3035,7 @@ export function PosDialog({
           <Eye className="h-4 w-4" /> Preview
         </Button>
         <Button
-          disabled={submit.isPending || sellableCart.length === 0}
+          disabled={submit.isPending || sellableCart.length === 0 || short.length > 0}
           onClick={() => submit.mutate()}
           className="gap-2"
         >

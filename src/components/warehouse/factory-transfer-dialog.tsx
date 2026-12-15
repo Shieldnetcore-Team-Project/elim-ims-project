@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { money, num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { StockShortNotice } from "@/components/warehouse/stock-short";
 import { todayLagos } from "@/lib/dates";
 import { useMyProductMatcher } from "@/lib/product-rules";
 import { Button } from "@/components/ui/button";
@@ -97,6 +99,7 @@ export function FactoryTransferDialog({
   const mine = useMyProductMatcher();
   const products = useQuery({
     queryKey: ["factory-transfer-products", factoryId],
+    refetchOnMount: "always",
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
@@ -186,6 +189,8 @@ export function FactoryTransferDialog({
     ])
       void qc.invalidateQueries({ queryKey: [key] });
   };
+
+  const short = shortLines(lines, myProducts, (id) => Number(byId.get(id)?.current_stock ?? 0));
 
   const submit = useMutation({
     mutationFn: async () => {
@@ -349,8 +354,9 @@ export function FactoryTransferDialog({
             <span>Worth at selling price (not a sale — nothing is billed)</span>
             <span>{money(total)}</span>
           </div>
+          <StockShortNotice short={short} />
           <DialogFooter>
-            <Button onClick={() => submit.mutate()} disabled={submit.isPending}>
+            <Button onClick={() => submit.mutate()} disabled={submit.isPending || short.length > 0}>
               {submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Post to {partner.name}
             </Button>

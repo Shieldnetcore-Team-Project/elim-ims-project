@@ -4,6 +4,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { logAudit } from "@/lib/audit";
 import { money, num } from "@/lib/format";
+import { shortLines } from "@/lib/stock-short";
+import { StockShortNotice } from "@/components/warehouse/stock-short";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +51,7 @@ export function ChairmansGiftDialog({
 }) {
   const products = useQuery({
     queryKey: ["chairmans-gift-products", factoryId],
+    refetchOnMount: "always",
     queryFn: async () => {
       const { data, error } = await supabase
         .from("products")
@@ -75,6 +78,10 @@ export function ChairmansGiftDialog({
     setLines(lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
 
   const queryClient = useQueryClient();
+  const short = shortLines(lines, products.data ?? [], (id) =>
+    Number(byId.get(id)?.current_stock ?? 0),
+  );
+
   const submit = useMutation({
     mutationFn: async () => {
       const clean = lines.filter((l) => l.product_id && l.quantity > 0);
@@ -202,9 +209,10 @@ export function ChairmansGiftDialog({
           <span>Worth of products given out (at selling price — not revenue)</span>
           <span>{money(total)}</span>
         </div>
+        <StockShortNotice short={short} />
       </div>
       <DialogFooter>
-        <Button onClick={() => submit.mutate()} disabled={submit.isPending}>
+        <Button onClick={() => submit.mutate()} disabled={submit.isPending || short.length > 0}>
           {submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           Post
         </Button>
