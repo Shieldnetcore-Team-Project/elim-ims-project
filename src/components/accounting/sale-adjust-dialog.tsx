@@ -244,6 +244,13 @@ export function SaleAdjustDialog({
           </span>
         </div>
       </div>
+      {tooMuch && (
+        <p className="text-sm text-destructive">
+          Only {money(owed, currency)} is still owed on this invoice. If too much was recorded as
+          paid, correct that payment first (the pencil beside it under Payments), then give the
+          discount.
+        </p>
+      )}
       <DialogFooter>
         <Button
           disabled={save.isPending || !totals.data || nothing || tooMuch || lineBelowZero}

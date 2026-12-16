@@ -12,6 +12,7 @@ import { CustomerPaymentDialog } from "./customer-payment-dialog";
 import { AddDistributorButton } from "./add-distributor";
 import { EditCustomerContactButton } from "@/components/customers/edit-customer-contact";
 import { Badge } from "@/components/ui/badge";
+import { EditPaymentButton } from "@/components/accounting/edit-payment-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -575,8 +576,25 @@ function DistributorRecord({
                   <TableCell className="capitalize">
                     {p.payment_method.replace(/_/g, " ")}
                   </TableCell>
-                  <TableCell className="text-right">{money(Number(p.amount), currency)}</TableCell>
-                  <TableCell>
+                  <TableCell className="text-right">
+                    {money(Number(p.amount), currency)}
+                    {["reversed", "rejected", "cancelled"].includes(p.status) && (
+                      <div className="text-xs capitalize text-destructive">{p.status}</div>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-right">
+                    <EditPaymentButton
+                      kind="payment"
+                      party={customerName}
+                      payment={{
+                        id: p.id,
+                        number: p.receipt_number,
+                        amount: p.amount,
+                        method: p.payment_method,
+                        date: p.payment_date,
+                        status: p.status,
+                      }}
+                    />
                     <Button
                       size="sm"
                       variant="ghost"

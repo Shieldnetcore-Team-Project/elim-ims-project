@@ -17,6 +17,7 @@ import {
   type SheetRow,
 } from "@/lib/marketer-sales-sheet";
 import { useCurrentUserName } from "@/lib/use-current-user";
+import { EditPaymentButton } from "@/components/accounting/edit-payment-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -562,7 +563,20 @@ export function RemittanceCommission({
                                       {x.payment_method ?? "—"}
                                     </TableCell>
                                     <TableCell>{x.remarks ?? "—"}</TableCell>
-                                    <TableCell className="text-right">{money(x.amount)}</TableCell>
+                                    <TableCell className="whitespace-nowrap text-right">
+                                      {money(x.amount)}
+                                      <EditPaymentButton
+                                        kind="remittance"
+                                        party={r.marketer}
+                                        payment={{
+                                          id: x.id,
+                                          number: x.remittance_number,
+                                          amount: x.amount,
+                                          method: x.payment_method,
+                                          date: x.remittance_date,
+                                        }}
+                                      />
+                                    </TableCell>
                                   </TableRow>
                                 ))}
                               </TableBody>
@@ -650,7 +664,20 @@ export function RemittanceCommission({
                     <TableCell className="font-medium">{x.marketer}</TableCell>
                     <TableCell className="capitalize">{x.payment_method ?? "—"}</TableCell>
                     <TableCell>{x.remarks ?? "—"}</TableCell>
-                    <TableCell className="text-right">{money(x.amount)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-right">
+                      {money(x.amount)}
+                      <EditPaymentButton
+                        kind="remittance"
+                        party={x.marketer}
+                        payment={{
+                          id: x.id,
+                          number: x.remittance_number,
+                          amount: x.amount,
+                          method: x.payment_method,
+                          date: x.remittance_date,
+                        }}
+                      />
+                    </TableCell>
                   </TableRow>
                 ))}
                 {allRemits.length === 0 && (

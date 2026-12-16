@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/table";
 import { FileText, HandCoins, Percent, Printer, Wallet } from "lucide-react";
 import { PartyPostingsReturns } from "@/components/accounting/party-postings-returns";
+import { EditPaymentButton } from "@/components/accounting/edit-payment-button";
 import { saleLineName } from "@/lib/sale-line-name";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- sale_invoice_party is newer than the generated types
@@ -507,6 +508,18 @@ export function CustomerActivityDialog({
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
+                      <EditPaymentButton
+                        kind="payment"
+                        party={p.customers?.name ?? customer}
+                        payment={{
+                          id: p.id,
+                          number: p.receipt_number,
+                          amount: p.amount,
+                          method: p.payment_method,
+                          date: p.payment_date,
+                          status: p.status,
+                        }}
+                      />
                       <Button
                         variant="ghost"
                         size="icon"

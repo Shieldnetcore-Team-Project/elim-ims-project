@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useFactoryId, useFactorySettings } from "@/lib/use-factory";
 import { usePermissions } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EditPaymentButton } from "@/components/accounting/edit-payment-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -552,6 +553,20 @@ export function LedgerPage() {
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center justify-end gap-1">
+                      {r.paymentId && (
+                        <EditPaymentButton
+                          kind="payment"
+                          party={r.payer_payee}
+                          payment={{
+                            id: r.paymentId,
+                            number: r.number,
+                            amount: r.amount,
+                            method: r.payment_method,
+                            date: r.date,
+                            status: r.reviewStatus,
+                          }}
+                        />
+                      )}
                       {r.paymentId &&
                         r.reviewStatus === "confirmed" &&
                         reversePayments &&

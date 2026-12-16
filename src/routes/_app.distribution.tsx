@@ -21,6 +21,7 @@ import { printSaleInvoice, WAREHOUSE_SLIP_COPIES } from "@/lib/invoice";
 import { generateReceiptPdf } from "@/lib/pdf";
 import { usePermissions } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EditPaymentButton } from "@/components/accounting/edit-payment-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { localDay } from "@/lib/production-shift";
@@ -2470,6 +2471,7 @@ export function RemittancesTab({
               <TableHead>Rep</TableHead>
               <TableHead>Method</TableHead>
               <TableHead className="text-right">Amount</TableHead>
+              <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -2482,11 +2484,24 @@ export function RemittancesTab({
                 <TableCell className="font-medium">{r.sales_reps?.full_name ?? "—"}</TableCell>
                 <TableCell className="capitalize">{r.payment_method}</TableCell>
                 <TableCell className="text-right">{money(Number(r.amount))}</TableCell>
+                <TableCell className="text-right">
+                  <EditPaymentButton
+                    kind="remittance"
+                    party={r.sales_reps?.full_name}
+                    payment={{
+                      id: r.id,
+                      number: r.remittance_number,
+                      amount: r.amount,
+                      method: r.payment_method,
+                      date: r.remittance_date,
+                    }}
+                  />
+                </TableCell>
               </TableRow>
             ))}
             {(list.data ?? []).length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                   No remittances recorded yet.
                 </TableCell>
               </TableRow>
@@ -2760,6 +2775,8 @@ type RepActivity = {
   saleId?: string;
   method?: string;
   remarks?: string | null;
+  // Cash remitted: the day it was handed in, to correct it.
+  paidOn?: string;
   // A posting, return or sale: its products show when the row is clicked.
   lines?: { kind: "dispatch" | "return" | "sale"; id: string };
   // Postings: their day. A day's postings are one row (user, 2026-11-03).
@@ -3158,6 +3175,7 @@ export function RepActivityCard({
           value: Number(m.amount ?? 0),
           method: m.payment_method ?? undefined,
           remarks: m.remarks,
+          paidOn: m.remittance_date,
         })),
       ];
       // Newest first by the actual time, not the text of the date.
@@ -3320,7 +3338,20 @@ export function RepActivityCard({
                   </TableCell>
                   {showValues && <TableCell className="text-right">{money(r.value)}</TableCell>}
                   {showValues && (
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {r.kind === "Cash remitted" && (
+                        <EditPaymentButton
+                          kind="remittance"
+                          party={repName}
+                          payment={{
+                            id: r.key.slice(2),
+                            number: r.reference,
+                            amount: r.value,
+                            method: r.method,
+                            date: r.paidOn ?? r.date,
+                          }}
+                        />
+                      )}
                       {(r.kind === "Sale" ||
                         !!r.dayPostings?.length ||
                         r.kind === "Cash remitted") && (
@@ -4566,9 +4597,7 @@ function RepCustomersCard({
                               ` · due ${new Date(c.account!.brought_forward_due).toLocaleDateString()}`}
                           </p>
                         )}
-                        {c.customerId && (
-                          <CustomerPaymentsList customerId={c.customerId} canFix={canCollect} />
-                        )}
+                        {c.customerId && <CustomerPaymentsList customerId={c.customerId} />}
                         {c.invoices.length === 0 ? (
                           <p className="text-sm text-muted-foreground">
                             No invoices in this period.
@@ -4717,13 +4746,7 @@ function RepCustomersCard({
 // Every payment on one customer's account, newest first (at the sale, later
 // collections, from any page) -- shown when the customer is opened, above
 // their invoices, so the whole history sits under the marketer.
-function CustomerPaymentsList({ customerId, canFix }: { customerId: string; canFix: boolean }) {
-  const [fixing, setFixing] = useState<{
-    id: string;
-    receipt_number: string;
-    amount: number;
-    payment_method: string;
-  } | null>(null);
+function CustomerPaymentsList({ customerId }: { customerId: string }) {
   const payments = useQuery({
     queryKey: ["dist-rep-customer-payments", customerId],
     queryFn: async () => {
@@ -4762,11 +4785,11 @@ function CustomerPaymentsList({ customerId, canFix }: { customerId: string; canF
             <TableHead>Method</TableHead>
             <TableHead className="text-right">Amount</TableHead>
             <TableHead>Status</TableHead>
+            <TableHead />
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((r) => {
-            const isLive = !["reversed", "rejected", "cancelled"].includes(r.status);
             return (
               <TableRow key={r.id}>
                 <TableCell className="whitespace-nowrap">
@@ -4776,118 +4799,28 @@ function CustomerPaymentsList({ customerId, canFix }: { customerId: string; canF
                 <TableCell className="font-mono text-xs">
                   {r.sales?.invoice_number ?? "on account"}
                 </TableCell>
-                <TableCell className="capitalize">
-                  <span className="inline-flex items-center gap-1">
-                    {r.payment_method.replace(/_/g, " ")}
-                    {canFix && isLive && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-6 w-6"
-                        aria-label={`Change the method of ${r.receipt_number}`}
-                        title="Wrong method? Change it"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setFixing(r);
-                        }}
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </Button>
-                    )}
-                  </span>
-                </TableCell>
+                <TableCell className="capitalize">{r.payment_method.replace(/_/g, " ")}</TableCell>
                 <TableCell className="text-right">{money(Number(r.amount))}</TableCell>
                 <TableCell className="capitalize">{r.status.replace(/_/g, " ")}</TableCell>
+                <TableCell className="text-right">
+                  <EditPaymentButton
+                    kind="payment"
+                    payment={{
+                      id: r.id,
+                      number: r.receipt_number,
+                      amount: r.amount,
+                      method: r.payment_method,
+                      date: r.payment_date,
+                      status: r.status,
+                    }}
+                  />
+                </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
       </Table>
-      <Dialog open={!!fixing} onOpenChange={(v) => !v && setFixing(null)}>
-        {fixing && <ChangePaymentMethodDialog payment={fixing} onDone={() => setFixing(null)} />}
-      </Dialog>
     </div>
-  );
-}
-
-// Correct a payment recorded with the wrong method (cash vs transfer, ...).
-// Only the method changes -- amount, date and what it paid stay -- on the
-// payment, its ledger rows, its debt settlements and the invoice; final at
-// once and kept in the audit trail (correct_payment_method).
-function ChangePaymentMethodDialog({
-  payment,
-  onDone,
-}: {
-  payment: { id: string; receipt_number: string; amount: number; payment_method: string };
-  onDone: () => void;
-}) {
-  const qc = useQueryClient();
-  const current = payment.payment_method;
-  const [method, setMethod] = useState<string>(
-    COLLECT_METHODS.find((m) => m !== current) ?? "transfer",
-  );
-  const [reason, setReason] = useState("");
-  const save = useMutation({
-    mutationFn: async () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC newer than the generated types
-      const { error } = await (supabase as any).rpc("correct_payment_method", {
-        p_payment: payment.id,
-        p_method: method,
-        p_reason: reason.trim() || null,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success(`${payment.receipt_number} changed to ${method}`);
-      void qc.invalidateQueries();
-      onDone();
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-  return (
-    <DialogContent className="max-w-md">
-      <DialogHeader>
-        <DialogTitle>Change payment method</DialogTitle>
-      </DialogHeader>
-      <p className="text-sm text-muted-foreground">
-        Receipt <span className="font-mono">{payment.receipt_number}</span> ·{" "}
-        {money(Number(payment.amount))} · recorded as{" "}
-        <span className="font-semibold capitalize">{current.replace(/_/g, " ")}</span>. The amount
-        and date stay the same; only the method is corrected.
-      </p>
-      <div>
-        <Label>Correct method</Label>
-        <Select value={method} onValueChange={setMethod}>
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {COLLECT_METHODS.filter((m) => m !== current).map((m) => (
-              <SelectItem key={m} value={m} className="capitalize">
-                {m === "pos" ? "POS" : m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div>
-        <Label>Reason (optional)</Label>
-        <Input
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="e.g. customer paid by transfer, entered as cash"
-        />
-      </div>
-      <DialogFooter>
-        <Button variant="outline" onClick={onDone} disabled={save.isPending}>
-          Cancel
-        </Button>
-        <Button onClick={() => save.mutate()} disabled={save.isPending || method === current}>
-          {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Save
-        </Button>
-      </DialogFooter>
-    </DialogContent>
   );
 }
 
