@@ -69,8 +69,8 @@ BEGIN
   r := public.receive_customer_dispenser_return(jsonb_build_object(
          'customer_id', 'ce000000-0000-0000-0000-000000000001', 'all_products', true,
          'items', jsonb_build_array(jsonb_build_object('product_id', 'de000000-0000-0000-0000-000000000002', 'quantity', 3))));
-  -- 3,000: 2,600 clears the debt, 400 credit.
-  PERFORM pg_temp.check((r->>'debt_reduced')::numeric = 2600 AND (r->>'credit_added')::numeric = 400, 'money: ' || r::text);
+  -- 600 advance already came off the 2,600 (20261216100000); 3,000: 2,000 clears the debt, 1,000 credit.
+  PERFORM pg_temp.check((r->>'debt_reduced')::numeric = 2000 AND (r->>'credit_added')::numeric = 1000, 'money: ' || r::text);
   PERFORM pg_temp.check((SELECT status FROM debts WHERE customer_id = 'ce000000-0000-0000-0000-000000000001' AND sale_id IS NULL) = 'paid', 'debt paid');
   PERFORM pg_temp.check((SELECT outstanding_balance FROM customers WHERE id = 'ce000000-0000-0000-0000-000000000001') = 0
                         AND (SELECT credit_balance FROM customers WHERE id = 'ce000000-0000-0000-0000-000000000001') = 1000, 'customer');
