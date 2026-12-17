@@ -61,8 +61,6 @@ import {
   Upload,
   Download,
   HandCoins,
-  Check,
-  X,
   Ban,
   Loader2,
 } from "lucide-react";
@@ -991,8 +989,6 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
   const qc = useQueryClient();
   const { can } = usePermissions();
   const canCreate = can("payroll", "create");
-  const canApprove = can("payroll", "approve");
-  const canReject = can("payroll", "reject");
   const canCancel = can("payroll", "cancel");
 
   const me = useQuery({
@@ -1068,7 +1064,7 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Loan recorded — awaiting approval");
+      toast.success("Loan recorded — it comes off the next salary run");
       setPrincipal(0);
       setInstAmount(0);
       setInstMonths(0);
@@ -1078,29 +1074,14 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const runLoan = async (
-    action: "approve_staff_loan" | "reject_staff_loan" | "cancel_staff_loan",
-    id: string,
-  ) => {
-    let reason: string | undefined;
-    if (action !== "approve_staff_loan") {
-      reason =
-        window.prompt(
-          action === "reject_staff_loan" ? "Reason for rejecting:" : "Reason for cancelling:",
-        ) ?? undefined;
-      if (action === "reject_staff_loan" && !reason?.trim()) return;
-    }
-    const { error } =
-      action === "approve_staff_loan"
-        ? await supabase.rpc("approve_staff_loan", { p_id: id })
-        : action === "reject_staff_loan"
-          ? await supabase.rpc("reject_staff_loan", { p_id: id, p_reason: reason ?? "" })
-          : await supabase.rpc("cancel_staff_loan", { p_id: id, p_reason: reason });
+  const runLoan = async (action: "cancel_staff_loan", id: string) => {
+    const reason = window.prompt("Reason for cancelling:") ?? undefined;
+    const { error } = await supabase.rpc(action, { p_id: id, p_reason: reason });
     if (error) {
       toast.error(error.message);
       return;
     }
-    toast.success("Loan updated");
+    toast.success("Loan cancelled");
     refreshLoans();
   };
 
@@ -1132,7 +1113,7 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Recorded — awaiting approval");
+      toast.success("Recorded — it comes off that month's salary run");
       setDedLabel("");
       setDedAmount(0);
       setDedReason("");
@@ -1140,27 +1121,6 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
     },
     onError: (e: Error) => toast.error(e.message),
   });
-
-  const runDed = async (
-    action: "approve_staff_deduction" | "reject_staff_deduction",
-    id: string,
-  ) => {
-    let reason: string | undefined;
-    if (action === "reject_staff_deduction") {
-      reason = window.prompt("Reason for rejecting:") ?? undefined;
-      if (!reason?.trim()) return;
-    }
-    const { error } =
-      action === "approve_staff_deduction"
-        ? await supabase.rpc("approve_staff_deduction", { p_id: id })
-        : await supabase.rpc("reject_staff_deduction", { p_id: id, p_reason: reason ?? "" });
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    toast.success("Updated");
-    refreshDed();
-  };
 
   const schedule = (l: LoanRow) =>
     l.repayment_type === "one_time"
@@ -1207,26 +1167,6 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        {l.status === "pending" && canApprove && l.submitted_by !== me.data && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Approve"
-                            onClick={() => runLoan("approve_staff_loan", l.id)}
-                          >
-                            <Check className="h-4 w-4 text-success" />
-                          </Button>
-                        )}
-                        {l.status === "pending" && canReject && l.submitted_by !== me.data && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Reject"
-                            onClick={() => runLoan("reject_staff_loan", l.id)}
-                          >
-                            <X className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
                         {l.status === "active" && canCancel && (
                           <Button
                             variant="ghost"
@@ -1374,26 +1314,6 @@ function LoansDeductionsDialog({ employee, factoryId }: { employee: Employee; fa
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        {d.status === "pending" && canApprove && d.submitted_by !== me.data && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Approve"
-                            onClick={() => runDed("approve_staff_deduction", d.id)}
-                          >
-                            <Check className="h-4 w-4 text-success" />
-                          </Button>
-                        )}
-                        {d.status === "pending" && canReject && d.submitted_by !== me.data && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Reject"
-                            onClick={() => runDed("reject_staff_deduction", d.id)}
-                          >
-                            <X className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
                       </div>
                     </TableCell>
                   </TableRow>

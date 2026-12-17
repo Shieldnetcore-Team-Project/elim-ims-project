@@ -37,7 +37,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { money } from "@/lib/format";
 import { toast } from "sonner";
-import { Plus, Printer, FileDown, Wallet, Check, X, Send, Ban, Undo2 } from "lucide-react";
+import { Plus, Printer, FileDown, Wallet, Send, Ban, Undo2 } from "lucide-react";
 import { generatePayslipPdf, generateReportPdf } from "@/lib/pdf";
 import { todayLagos } from "@/lib/dates";
 
@@ -136,10 +136,8 @@ function PayrollPage() {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
   const qc = useQueryClient();
-  const { canWrite, canApprove, canReject, canPost, canCancel, canReverse } = usePermissions();
+  const { canWrite, canPost, canCancel, canReverse } = usePermissions();
   const write = canWrite("payroll");
-  const approve = canApprove("payroll");
-  const reject = canReject("payroll");
   const post = canPost("payroll");
   const cancel = canCancel("payroll");
   const reverse = canReverse("payroll");
@@ -420,30 +418,6 @@ function PayrollPage() {
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      {r.status === "pending_approval" &&
-                        approve &&
-                        r.submitted_by !== currentUser.data && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Approve"
-                            onClick={() => setApproveTarget(r)}
-                          >
-                            <Check className="h-4 w-4 text-success" />
-                          </Button>
-                        )}
-                      {r.status === "pending_approval" &&
-                        reject &&
-                        r.submitted_by !== currentUser.data && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Reject"
-                            onClick={() => setRejectTarget(r)}
-                          >
-                            <X className="h-4 w-4 text-destructive" />
-                          </Button>
-                        )}
                       {r.status === "approved" && post && r.submitted_by !== currentUser.data && (
                         <Button
                           variant="ghost"
