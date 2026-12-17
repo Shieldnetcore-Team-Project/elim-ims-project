@@ -75,6 +75,7 @@ import {
 } from "@/lib/units";
 import { useRealtimeInvalidate } from "@/lib/realtime";
 import { StoreTransfersCard } from "@/components/store/store-transfers-card";
+import { QcJugStoreIssues } from "@/components/jugs/qc-jug-store-issues";
 import { ADJUSTMENT_REASONS } from "@/lib/adjustment-reasons";
 import { MaterialCombobox } from "@/components/shared/material-picker";
 import {
@@ -214,6 +215,7 @@ function SummaryCard({
 function RawMaterialsPage() {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
+  const factoryCode = useActiveFactoryCode();
   const qc = useQueryClient();
   const { canWrite, canApprove, canPost, canCancel, canSubmit, canConfirm, canReject } =
     usePermissions();
@@ -684,6 +686,9 @@ function RawMaterialsPage() {
       </div>
 
       {factoryId && <StoreTransfersCard factoryId={factoryId} canAct={write} />}
+      {factoryId && factoryCode === "lugbe" && (
+        <QcJugStoreIssues factoryId={factoryId} mode="store" canAct={write} />
+      )}
 
       <Card className="rounded-2xl">
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

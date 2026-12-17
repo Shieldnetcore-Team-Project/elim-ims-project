@@ -22,6 +22,8 @@ import { usePreformLive, useShiftReport, useStockings } from "@/components/prefo
 import { localDay } from "@/lib/production-shift";
 import { PAGES, usePageAccess } from "@/lib/page-access";
 import { useQuery } from "@tanstack/react-query";
+import { useActiveFactoryCode } from "@/lib/factory-store";
+import { QcJugStoreIssues } from "@/components/jugs/qc-jug-store-issues";
 import { supabase } from "@/integrations/supabase/client";
 
 // Quality Control (2026-11-10: purchase orders, inspections and Record
@@ -227,6 +229,7 @@ function DispenserJugsTab({
     ...(qcWork ? ([["register", "QC register"]] as [JugSection, string][]) : []),
   ];
   const [section, setSection] = useState<JugSection>("collect");
+  const isLugbe = useActiveFactoryCode() === "lugbe";
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1 rounded-md border p-0.5">
@@ -253,6 +256,8 @@ function DispenserJugsTab({
               </Button>
             </div>
           )}
+          {/* Lugbe only (user, 2026-12-17): QC records new jugs and issues them to the Store. */}
+          {qcWork && isLugbe && <QcJugStoreIssues factoryId={factoryId} mode="qc" canAct={qcWork} />}
           {qcWork && <QcJugReturnsToCount factoryId={factoryId} />}
           <QcJugCollections factoryId={factoryId} />
         </div>
