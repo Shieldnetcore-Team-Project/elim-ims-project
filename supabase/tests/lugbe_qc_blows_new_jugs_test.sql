@@ -68,3 +68,24 @@ BEGIN
   PERFORM pg_temp.check(pg_temp.err(format('SELECT public.reverse_preform_shift(%L, %L)', v_rec, 'mistake'))
     LIKE '%issued to the Store%', 'reversal refused once issued');
 END $$;
+
+-- @@ QC enters its opening stock of jug preforms (20261218110000)
+DO $$
+DECLARE
+  l uuid := (SELECT id FROM factories WHERE code = 'lugbe');
+  p uuid := 'c3300000-0000-0000-0000-000000000001';
+  before numeric; r jsonb; v_from date := date_trunc('month', public._pf_today())::date;
+BEGIN
+  PERFORM pg_temp.as_user('4');
+  SELECT quantity INTO before FROM preform_holdings WHERE material_id = p;
+  r := public.qc_set_jug_preform_opening(jsonb_build_object('factory_id', l, 'material_id', p, 'quantity', 3000));
+  PERFORM pg_temp.check((r->>'held')::numeric = before + 3000, 'opening added ' || r::text);
+  r := public.qc_set_jug_preform_opening(jsonb_build_object('factory_id', l, 'material_id', p, 'quantity', 2954));
+  PERFORM pg_temp.check((r->>'held')::numeric = before + 2954, 'entering again replaces ' || r::text);
+  PERFORM pg_temp.check((SELECT opening FROM public.preform_daily_report(l, v_from, public._pf_today()) WHERE material_id = p AND day = v_from) = 2954,
+    'shows as Opening this month');
+  PERFORM pg_temp.check((SELECT current_stock FROM raw_materials WHERE id = p) = 500, 'Store stock untouched');
+  PERFORM pg_temp.as_user('3');
+  PERFORM pg_temp.check(pg_temp.err(format('SELECT public.qc_set_jug_preform_opening(%L::jsonb)',
+    jsonb_build_object('factory_id', l, 'material_id', p, 'quantity', 1))) LIKE '%Only Quality Control%', 'Store refused');
+END $$;
