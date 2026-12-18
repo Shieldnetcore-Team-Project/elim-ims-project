@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Loader2, PackagePlus, Undo2 } from "lucide-react";
+import { Check, Loader2, PackagePlus, Plus, Undo2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { num } from "@/lib/format";
 import { useRealtimeInvalidate } from "@/lib/realtime";
@@ -19,8 +19,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 
 // Lugbe (user, 2026-12-17): QC records new jugs and issues them to the Store;
 // the Store accepts them and they join its stock (the jug material), ready to
@@ -40,7 +53,31 @@ type Row = {
   responded_at: string | null;
   response_note: string | null;
 };
-type Mat = { id: string; name: string; unit: string };
+// QC's new-jug stock: blown here + stocked by hand - issued (20261218100000).
+export type NewJugStock = {
+  id: string;
+  name: string;
+  unit: string;
+  blown: number;
+  stocked: number;
+  issued: number;
+  balance: number;
+};
+
+export function useNewJugStock(factoryId: string | undefined) {
+  return useQuery({
+    queryKey: ["qc-new-jug-stock", factoryId],
+    enabled: !!factoryId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc(
+        "qc_new_jug_stock" as never,
+        { p_factory: factoryId } as never,
+      );
+      if (error) throw error;
+      return (data ?? []) as unknown as NewJugStock[];
+    },
+  });
+}
 
 const when = (ts: string) =>
   new Date(ts).toLocaleString(undefined, {
@@ -68,7 +105,12 @@ export function QcJugStoreIssues({
   canAct: boolean;
 }) {
   const qc = useQueryClient();
-  useRealtimeInvalidate(["qc_jug_store_issues"], [["qc-jug-store-issues"]]);
+  useRealtimeInvalidate(
+    ["qc_jug_store_issues", "qc_new_jug_stock_ins"],
+    [["qc-jug-store-issues"], ["qc-new-jug-stock"]],
+  );
+  const stock = useNewJugStock(mode === "qc" ? factoryId : undefined);
+  const [stocking, setStocking] = useState(false);
   const rows = useQuery({
     queryKey: ["qc-jug-store-issues", factoryId],
     queryFn: async () => {
@@ -84,7 +126,7 @@ export function QcJugStoreIssues({
   const [rejecting, setRejecting] = useState<Row | null>(null);
   const [reason, setReason] = useState("");
   const refresh = () => {
-    for (const k of ["qc-jug-store-issues", "raw-materials-list"])
+    for (const k of ["qc-jug-store-issues", "qc-new-jug-stock", "raw-materials-list"])
       void qc.invalidateQueries({ queryKey: [k] });
   };
   const call = (fn: string, args: Record<string, unknown>) => async () => {
@@ -111,8 +153,7 @@ export function QcJugStoreIssues({
     onError: (e: Error) => toast.error(e.message),
   });
   const reject = useMutation({
-    mutationFn: () =>
-      call("reject_qc_jug_issue", { p_id: rejecting?.id, p_reason: reason })(),
+    mutationFn: () => call("reject_qc_jug_issue", { p_id: rejecting?.id, p_reason: reason })(),
     onSuccess: () => {
       toast.success("Sent back to Quality Control");
       setRejecting(null);
@@ -130,23 +171,49 @@ export function QcJugStoreIssues({
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <div>
           <CardTitle className="flex items-center gap-2 text-base">
-            {mode === "qc" ? "New jugs issued to the Store" : "New jugs from Quality Control"}
+            {mode === "qc" ? "New jugs" : "New jugs from Quality Control"}
             {mode === "store" && waiting > 0 && <Badge>{waiting} to accept</Badge>}
           </CardTitle>
           <p className="text-xs text-muted-foreground">
             {mode === "qc"
-              ? "Record the new jugs and issue them to the Store. They join the Store's stock when the Store accepts."
+              ? "Jugs you blow go into this stock (or stock them in here). Issue them to the Store; they join the Store's stock when it accepts."
               : "Accept puts the jugs into the Store's stock, ready to issue to Production or the Kubwa Store. Send back returns them to QC."}{" "}
             Last 60 days.
           </p>
         </div>
         {mode === "qc" && canAct && (
-          <Button className="gap-2" onClick={() => setIssuing(true)}>
-            <PackagePlus className="h-4 w-4" /> Issue new jugs to Store
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="gap-2" onClick={() => setStocking(true)}>
+              <Plus className="h-4 w-4" /> Stock new jugs
+            </Button>
+            <Button className="gap-2" onClick={() => setIssuing(true)}>
+              <PackagePlus className="h-4 w-4" /> Issue new jugs to Store
+            </Button>
+          </div>
         )}
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="space-y-3 overflow-x-auto">
+        {mode === "qc" &&
+          (stock.error ? (
+            <p className="text-sm text-destructive">
+              Can&apos;t load the new-jug stock — the database update
+              (20261218100000_lugbe_qc_blows_new_jugs.sql) has not been run: {stock.error.message}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {(stock.data ?? []).map((s) => (
+                <div key={s.id} className="rounded-md bg-muted/40 px-3 py-2">
+                  <div className="text-xs text-muted-foreground">{s.name} in QC stock</div>
+                  <div className="text-lg font-semibold">
+                    {num(s.balance)} {s.unit}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Blown {num(s.blown)} · Stocked {num(s.stocked)} · Issued {num(s.issued)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
         {rows.error ? (
           <p className="text-sm text-destructive">
             Can&apos;t load the jug issues yet — the database update
@@ -256,12 +323,17 @@ export function QcJugStoreIssues({
         )}
       </CardContent>
 
-      {issuing && (
-        <IssueDialog
+      {(issuing || stocking) && (
+        <JugDialog
           factoryId={factoryId}
-          onClose={() => setIssuing(false)}
+          action={issuing ? "issue" : "stock"}
+          onClose={() => {
+            setIssuing(false);
+            setStocking(false);
+          }}
           onDone={() => {
             setIssuing(false);
+            setStocking(false);
             refresh();
           }}
         />
@@ -271,8 +343,8 @@ export function QcJugStoreIssues({
           <DialogHeader>
             <DialogTitle>Send back to Quality Control</DialogTitle>
             <DialogDescription>
-              {rejecting && `${num(rejecting.quantity)} ${rejecting.material}`} are not added to
-              the Store.
+              {rejecting && `${num(rejecting.quantity)} ${rejecting.material}`} are not added to the
+              Store.
             </DialogDescription>
           </DialogHeader>
           <Input
@@ -299,26 +371,19 @@ export function QcJugStoreIssues({
   );
 }
 
-function IssueDialog({
+function JugDialog({
   factoryId,
+  action,
   onClose,
   onDone,
 }: {
   factoryId: string;
+  action: "stock" | "issue";
   onClose: () => void;
   onDone: () => void;
 }) {
-  const mats = useQuery({
-    queryKey: ["qc-jug-store-materials", factoryId],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "qc_jug_store_materials" as never,
-        { p_factory: factoryId } as never,
-      );
-      if (error) throw error;
-      return (data ?? []) as unknown as Mat[];
-    },
-  });
+  const issue = action === "issue";
+  const mats = useNewJugStock(factoryId);
   const [material, setMaterial] = useState("");
   const [qty, setQty] = useState<number | null>(null);
   const [note, setNote] = useState("");
@@ -326,10 +391,12 @@ function IssueDialog({
   const list = mats.data ?? [];
   // A single jug material needs no picking.
   const chosen = material || (list.length === 1 ? list[0].id : "");
+  const held = list.find((m) => m.id === chosen)?.balance ?? 0;
+  const tooMany = issue && !!chosen && (qty ?? 0) > held;
   const send = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.rpc(
-        "qc_issue_new_jugs_to_store" as never,
+        (issue ? "qc_issue_new_jugs_to_store" : "qc_stock_new_jugs") as never,
         {
           payload: {
             factory_id: factoryId,
@@ -344,7 +411,11 @@ function IssueDialog({
       return data as unknown as { reference?: string };
     },
     onSuccess: (r) => {
-      toast.success(`${r?.reference ?? ""} ${num(qty ?? 0)} new jugs issued to the Store`.trim());
+      toast.success(
+        issue
+          ? `${r?.reference ?? ""} ${num(qty ?? 0)} new jugs issued to the Store`.trim()
+          : `${num(qty ?? 0)} new jugs added to QC stock`,
+      );
       onDone();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -353,9 +424,11 @@ function IssueDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Issue new jugs to the Store</DialogTitle>
+          <DialogTitle>{issue ? "Issue new jugs to the Store" : "Stock new jugs"}</DialogTitle>
           <DialogDescription>
-            The Store counts them in and accepts. They are added to the Store&apos;s stock then.
+            {issue
+              ? "The Store counts them in and accepts. They are added to the Store's stock then."
+              : "For new jugs you did not blow here — blown jugs are stocked when you record the blowing."}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -380,6 +453,11 @@ function IssueDialog({
               <CountInput value={qty} onChange={setQty} placeholder="0" />
             </div>
           </div>
+          {issue && chosen && (
+            <p className={`text-xs ${tooMany ? "text-destructive" : "text-muted-foreground"}`}>
+              {num(held)} in QC stock
+            </p>
+          )}
           <div className="space-y-1.5">
             <Label>Note (optional)</Label>
             <Input value={note} onChange={(e) => setNote(e.target.value)} />
@@ -389,9 +467,12 @@ function IssueDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!qty || !chosen || send.isPending} onClick={() => send.mutate()}>
+          <Button
+            disabled={!qty || !chosen || tooMany || send.isPending}
+            onClick={() => send.mutate()}
+          >
             {send.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Issue to Store
+            {issue ? "Issue to Store" : "Add to stock"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -23,7 +23,6 @@ import { localDay } from "@/lib/production-shift";
 import { PAGES, usePageAccess } from "@/lib/page-access";
 import { useQuery } from "@tanstack/react-query";
 import { useActiveFactoryCode } from "@/lib/factory-store";
-import { QcJugStoreIssues } from "@/components/jugs/qc-jug-store-issues";
 import { supabase } from "@/integrations/supabase/client";
 
 // Quality Control (2026-11-10: purchase orders, inspections and Record
@@ -97,7 +96,9 @@ function QualityControlPage() {
       return (data ?? []).length > 0;
     },
   });
-  const preformsOk = pageOk("Good bottles") || myPreforms.data === true;
+  const isLugbe = useActiveFactoryCode() === "lugbe";
+  // Lugbe QC blows jug preforms and issues the new jugs from the Preforms tab.
+  const preformsOk = pageOk("Good bottles") || myPreforms.data === true || (isLugbe && qcWork);
   const tabs: QcTab[] = [
     // Received from Store comes first, for whoever works QC.
     ...(qcWork ? (["received"] as const) : []),
@@ -170,7 +171,7 @@ function QualityControlPage() {
           {factoryId && <ReceivedFromStorePanel factoryId={factoryId} />}
         </TabsContent>
         <TabsContent value="preforms">
-          {factoryId && <QcPreformsPanel factoryId={factoryId} />}
+          {factoryId && <QcPreformsPanel factoryId={factoryId} qcWork={qcWork} />}
         </TabsContent>
         <TabsContent value="good-bottles">
           {factoryId && <GoodBottlesPanel factoryId={factoryId} />}
@@ -229,7 +230,6 @@ function DispenserJugsTab({
     ...(qcWork ? ([["register", "QC register"]] as [JugSection, string][]) : []),
   ];
   const [section, setSection] = useState<JugSection>("collect");
-  const isLugbe = useActiveFactoryCode() === "lugbe";
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-1 rounded-md border p-0.5">
@@ -256,8 +256,6 @@ function DispenserJugsTab({
               </Button>
             </div>
           )}
-          {/* Lugbe only (user, 2026-12-17): QC records new jugs and issues them to the Store. */}
-          {qcWork && isLugbe && <QcJugStoreIssues factoryId={factoryId} mode="qc" canAct={qcWork} />}
           {qcWork && <QcJugReturnsToCount factoryId={factoryId} />}
           <QcJugCollections factoryId={factoryId} />
         </div>

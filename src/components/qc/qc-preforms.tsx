@@ -49,6 +49,8 @@ import { formatBags, formatPieces, splitBags } from "@/lib/preform-units";
 import { localDay } from "@/lib/production-shift";
 import { num } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
+import { useActiveFactoryCode } from "@/lib/factory-store";
+import { QcJugStoreIssues, useNewJugStock } from "@/components/jugs/qc-jug-store-issues";
 
 // Quality Control → Preforms: QC's preform store, end to end.
 //   1. Received from Store -- preforms the Store issues to QC (Store → Issue
@@ -88,9 +90,11 @@ const fromStore = (r: Row) => {
   return s ? formatBags(s) : `${num(r.received)} pcs`;
 };
 
-type Step = "received" | "report" | "send";
+type Step = "received" | "report" | "send" | "jugs";
 
-export function QcPreformsPanel({ factoryId }: { factoryId: string }) {
+export function QcPreformsPanel({ factoryId, qcWork }: { factoryId: string; qcWork: boolean }) {
+  // Lugbe QC also blows jug preforms; the new jugs go to the Store (2026-12-18).
+  const isLugbe = useActiveFactoryCode() === "lugbe";
   const me = useMyUserId();
   const myIssues = useIssues(factoryId, { status: "issued" });
   const waitingIssues = (myIssues.data ?? []).filter((i) => i.operator_id === me.data).length;
@@ -112,11 +116,13 @@ export function QcPreformsPanel({ factoryId }: { factoryId: string }) {
           <TabsTrigger value="received">1. Received from Store{count(waitingIssues)}</TabsTrigger>
           <TabsTrigger value="report">2. Process preforms</TabsTrigger>
           <TabsTrigger value="send">3. Send to PM{count(inTransit)}</TabsTrigger>
+          {isLugbe && <TabsTrigger value="jugs">New jugs to Store</TabsTrigger>}
         </TabsList>
         <p className="mt-2 text-sm text-muted-foreground">
           Accept the preforms the Store issues you → enter what was blown and what was damaged → the
           good bottles go into stock (damage is kept on record) → send them to PM, who confirms what
           it receives.
+          {isLugbe && " Jug preforms make new jugs: issue those to the Store, which accepts them."}
         </p>
         <TabsContent value="received">
           <IssuesTab factoryId={factoryId} receiveOnly />
@@ -127,6 +133,11 @@ export function QcPreformsPanel({ factoryId }: { factoryId: string }) {
         <TabsContent value="send">
           <TransfersTab factoryId={factoryId} />
         </TabsContent>
+        {isLugbe && (
+          <TabsContent value="jugs">
+            <QcJugStoreIssues factoryId={factoryId} mode="qc" canAct={qcWork} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
@@ -397,6 +408,16 @@ function BlowingDialog({
   const sizeBottle = (size: string) =>
     bottleTypes.find((p) => new RegExp(`\\b${size.replace("cl", "")}\\s*cl\\b`, "i").test(p.name));
   const existingBottle = bottleSize ? sizeBottle(bottleSize) : undefined;
+  // A Lugbe jug preform is blown into a new jug, not a bottle.
+  const isLugbe = useActiveFactoryCode() === "lugbe";
+  const isJug = isLugbe && /jug/i.test(row.material);
+  const jugs = useNewJugStock(isJug ? factoryId : undefined);
+  const jugList = jugs.data ?? [];
+  const [jugPick, setJugPick] = useState("");
+  const jug = jugList.find(
+    (j) => j.id === (jugPick || (jugList.length === 1 ? jugList[0].id : "")),
+  );
+  const unit = isJug ? "jugs" : "bottles";
   const typedName = bottleSize ? (existingBottle?.name ?? `${bottleSize} Bottle`) : "";
   // Those holding this preform, most first; you first if you hold some.
   const holders = [...row.holders]
@@ -446,7 +467,7 @@ function BlowingDialog({
 
   const save = usePfAction(
     async () => {
-      if (!typedName) throw new Error("Select the bottle type");
+      if (isJug ? !jug : !typedName) throw new Error(`Select the ${isJug ? "jug" : "bottle"} type`);
       // A draft left by an earlier attempt (e.g. one that stopped for want of
       // a bottle) is completed rather than duplicated.
       const { data: drafts } = await supabase
@@ -477,14 +498,15 @@ function BlowingDialog({
       if (r.duplicate && r.status !== "draft") return { status: r.status, duplicate: true };
       // This entry's good bottles go into the bottle type picked
       // (set_shift_bottle, 20261023235800).
-      await rpc("set_shift_bottle_by_name", { p_record: r.id, p_name: typedName });
+      if (isJug) await rpc("set_shift_jug", { p_record: r.id, p_material: jug!.id });
+      else await rpc("set_shift_bottle_by_name", { p_record: r.id, p_name: typedName });
       return rpc<{ status: string; stocked?: number }>("submit_preform_shift", { p_id: r.id });
     },
     (r) => {
       const x = r as { status: string; stocked?: number; duplicate?: boolean };
       if (x?.duplicate) return "Already recorded — nothing posted twice";
       return x?.status === "completed"
-        ? `Recorded — ${num(x.stocked ?? 0)} good bottles stocked; damage recorded`
+        ? `Recorded — ${num(x.stocked ?? 0)} good ${unit} stocked; damage recorded`
         : "Recorded — waiting for QC";
     },
   );
@@ -543,35 +565,60 @@ function BlowingDialog({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Blown (all bottles blown, good and bad)</Label>
+              <Label>Blown (all {unit} blown, good and bad)</Label>
               <CountInput value={blown} onChange={setBlown} placeholder="0" />
             </div>
             <div>
-              <Label>Damages (bad bottles)</Label>
+              <Label>Damages (bad {unit})</Label>
               <CountInput value={damages} onChange={setDamages} placeholder="0" />
             </div>
           </div>
-          <div>
-            <Label>Bottle type *</Label>
-            <Select value={bottleSize} onValueChange={setBottleSize}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select the bottle type" />
-              </SelectTrigger>
-              <SelectContent>
-                {BOTTLE_SIZES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {bottleSize && !existingBottle && !products.isLoading && (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                No {bottleSize} bottle in stock yet — &ldquo;{typedName}&rdquo; will be added when
-                you save.
-              </p>
-            )}
-          </div>
+          {isJug ? (
+            <div>
+              <Label>Jug *</Label>
+              <Select value={jug?.id ?? ""} onValueChange={setJugPick}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select the new jug" />
+                </SelectTrigger>
+                <SelectContent>
+                  {jugList.map((j) => (
+                    <SelectItem key={j.id} value={j.id}>
+                      {j.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {jugs.error && (
+                <p className="mt-1 text-xs text-destructive">
+                  The jug list can’t load until the database update
+                  (20261218100000_lugbe_qc_blows_new_jugs.sql) is run in the Supabase SQL Editor.{" "}
+                  {jugs.error.message}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div>
+              <Label>Bottle type *</Label>
+              <Select value={bottleSize} onValueChange={setBottleSize}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select the bottle type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {BOTTLE_SIZES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {s}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {bottleSize && !existingBottle && !products.isLoading && (
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  No {bottleSize} bottle in stock yet — &ldquo;{typedName}&rdquo; will be added when
+                  you save.
+                </p>
+              )}
+            </div>
+          )}
           {/* The report line as it will read once this is saved, worked out
               as on the printed sheet: Total = From Store (bags × pieces) +
               Opening, Expected Bottles = Blown − Damages, Balance = Total −
@@ -595,7 +642,9 @@ function BlowingDialog({
               <dd className="text-right">{num(totalBlown)}</dd>
               <dt className="text-muted-foreground">Damages</dt>
               <dd className="text-right text-destructive">{num(totalDamages)}</dd>
-              <dt className="font-medium">Expected Bottles (Blown − Damages)</dt>
+              <dt className="font-medium">
+                Expected {isJug ? "Jugs" : "Bottles"} (Blown − Damages)
+              </dt>
               <dd className="text-right text-lg font-semibold">{num(totalBlown - totalDamages)}</dd>
               <dt className="font-medium">Balance (Total − Blown)</dt>
               <dd className="text-right text-lg font-semibold">{num(total - totalBlown)}</dd>
@@ -603,13 +652,13 @@ function BlowingDialog({
             {b > 0 && (
               <p className="mt-1 text-[11px] text-muted-foreground">
                 This entry: {num(b)} blown − {num(d)} damaged = {num(Math.max(good, 0))} good
-                bottles into {typedName || "stock"}.
+                {unit} into {(isJug ? jug?.name : typedName) || "stock"}.
               </p>
             )}
           </div>
           {problem && <p className="text-sm text-destructive">{problem}</p>}
           <p className="text-[11px] text-muted-foreground">
-            Once saved, the good bottles are in stock. A mistake is corrected by a manager reversing
+            Once saved, the good {unit} are in stock. A mistake is corrected by a manager reversing
             the entry (Good bottles → Record blowing). Damages stay on record.
           </p>
         </div>
@@ -618,7 +667,9 @@ function BlowingDialog({
             Cancel
           </Button>
           <Button
-            disabled={!blown || !!problem || save.isPending || !operatorId || !bottleSize}
+            disabled={
+              !blown || !!problem || save.isPending || !operatorId || (isJug ? !jug : !bottleSize)
+            }
             onClick={() => save.mutate(undefined, { onSuccess: onClose })}
           >
             {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
