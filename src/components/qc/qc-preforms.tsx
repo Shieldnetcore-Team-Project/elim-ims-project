@@ -146,6 +146,7 @@ export function QcPreformsPanel({ factoryId, qcWork }: { factoryId: string; qcWo
 function PreformReport({ factoryId }: { factoryId: string }) {
   const { can } = usePermissions();
   const canRecord = can("preform-production", "create");
+  const isLugbe = useActiveFactoryCode() === "lugbe";
   const today = localDay();
   const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
   const [to, setTo] = useState(today);
@@ -318,7 +319,7 @@ function PreformReport({ factoryId }: { factoryId: string }) {
                       size="icon"
                       title="Enter blown and damages"
                       aria-label="Enter blown and damages"
-                      disabled={r.balance <= 0}
+                      disabled={r.balance <= 0 && !(isLugbe && /jug/i.test(r.material))}
                       onClick={() => setEditing(r)}
                     >
                       <Pencil className="h-4 w-4" />
@@ -345,7 +346,8 @@ function PreformReport({ factoryId }: { factoryId: string }) {
       {editing && (
         <BlowingDialog
           factoryId={factoryId}
-          row={editing}
+          // The live row, so a saved opening stock shows at once.
+          row={rows.find((r) => r.material_id === editing.material_id) ?? editing}
           rangeFrom={from}
           rangeTo={to}
           label={label(editing)}
@@ -450,6 +452,23 @@ function BlowingDialog({
   // once (save_preform_shift client_ref, 20261025090000). Several sessions in
   // one shift are separate entries.
   const [clientRef] = useState(() => crypto.randomUUID());
+  // Lugbe jug preforms QC already had before the system (not issued by the
+  // Store): entered as her opening stock (qc_set_jug_preform_opening).
+  const [opening, setOpening] = useState<number | null>(null);
+  const saveOpening = usePfAction(
+    async () => {
+      await rpc("qc_set_jug_preform_opening", {
+        payload: {
+          factory_id: factoryId,
+          material_id: row.material_id,
+          operator_id: operatorId,
+          quantity: opening,
+        },
+      });
+      await summary.refetch();
+    },
+    () => "Opening stock saved",
+  );
   const [blown, setBlown] = useState<number | null>(null);
   const [damages, setDamages] = useState<number | null>(null);
   const b = blown ?? 0;
@@ -563,6 +582,26 @@ function BlowingDialog({
               </SelectContent>
             </Select>
           </div>
+          {isJug && (
+            <div>
+              <Label>Opening stock of this preform (had before, not issued by the Store)</Label>
+              <div className="flex gap-2">
+                <CountInput value={opening} onChange={setOpening} placeholder="0" />
+                <Button
+                  variant="outline"
+                  disabled={opening === null || saveOpening.isPending || !operatorId}
+                  onClick={() => saveOpening.mutate(undefined)}
+                >
+                  {saveOpening.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Save opening
+                </Button>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Enter the whole opening figure; saving again replaces it. It is added to what is
+                held.
+              </p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Blown (all {unit} blown, good and bad)</Label>
@@ -651,8 +690,8 @@ function BlowingDialog({
             </dl>
             {b > 0 && (
               <p className="mt-1 text-[11px] text-muted-foreground">
-                This entry: {num(b)} blown − {num(d)} damaged = {num(Math.max(good, 0))} good
-                {unit} into {(isJug ? jug?.name : typedName) || "stock"}.
+                This entry: {num(b)} blown − {num(d)} damaged = {num(Math.max(good, 0))} good {unit}{" "}
+                into {(isJug ? jug?.name : typedName) || "stock"}.
               </p>
             )}
           </div>
