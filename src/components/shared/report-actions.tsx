@@ -20,6 +20,7 @@ export function ReportActions({
   subtitle = [],
   size = "default",
   department,
+  printLabel = "Print",
 }: {
   title: string;
   fileName: string;
@@ -28,6 +29,7 @@ export function ReportActions({
   subtitle?: string[];
   size?: "default" | "sm";
   department?: Department;
+  printLabel?: string;
 }) {
   const { data: factoryId } = useFactoryId();
   const settings = useFactorySettings(factoryId);
@@ -60,7 +62,7 @@ export function ReportActions({
         disabled={empty}
         onClick={print}
       >
-        <Printer className="h-4 w-4" /> Print
+        <Printer className="h-4 w-4" /> {printLabel}
       </Button>
       <Button
         type="button"

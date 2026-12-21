@@ -43,8 +43,9 @@ export const Route = createFileRoute("/_app/warehouse-products-report")({
 // The Warehouse's day per finished product, laid out as the old system's
 // "All Products Reports": Opening, Qty In, Total, Qty Out, Returned,
 // Gift/Sample, Balance -- plus Adjusted for stock corrections (e.g. the move
-// from the old system), so every row adds up. Pick the day on the calendar
-// (warehouse_products_report,
+// from the old system), so every row adds up. Pick From and To on the calendar:
+// one day, or a period (Opening of the first day, the movements added up,
+// Balance of the last day) (warehouse_products_report,
 // supabase/migrations/20261030140000_warehouse_products_report.sql).
 
 type Row = {
@@ -75,10 +76,70 @@ const COLS = [
 const lagosToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
 const signed = (v: number) => (v > 0 ? `+${num(v)}` : num(v));
 
+const MAX_DAYS = 92;
+
+const daysBetween = (from: string, to: string) => {
+  const days: string[] = [];
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 86_400_000)
+    days.push(new Date(t).toISOString().slice(0, 10));
+  return days;
+};
+
+const dayName = (date: string) =>
+  new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+async function fetchDay(factoryId: string, date: string) {
+  const { data, error } = await supabase.rpc(
+    "warehouse_products_report" as never,
+    { p_factory: factoryId, p_date: date } as never,
+  );
+  if (error) throw error;
+  return ((data ?? []) as unknown as Row[]).map((r) => {
+    const out = { ...r };
+    for (const c of COLS) out[c] = Number(r[c] ?? 0);
+    return out;
+  });
+}
+
+// A period is its days put together, so it always agrees with the day view.
+async function fetchPeriod(factoryId: string, from: string, to: string) {
+  const days = daysBetween(from, to);
+  if (days.length > MAX_DAYS) throw new Error(`Pick ${MAX_DAYS} days or fewer.`);
+  const reports: Row[][] = [];
+  for (let i = 0; i < days.length; i += 6)
+    reports.push(...(await Promise.all(days.slice(i, i + 6).map((d) => fetchDay(factoryId, d)))));
+  if (reports.length === 1) return reports[0];
+
+  const byProduct = new Map<string, Row>();
+  for (const r of reports.flat()) {
+    const t = byProduct.get(r.product_id);
+    if (!t) {
+      byProduct.set(r.product_id, { ...r });
+      continue;
+    }
+    t.qty_in += r.qty_in;
+    t.qty_out += r.qty_out;
+    t.returned += r.returned;
+    t.gift += r.gift;
+    t.balance = r.balance;
+  }
+  return [...byProduct.values()].map((t) => ({
+    ...t,
+    total: t.opening + t.qty_in,
+    adjusted: t.balance - (t.opening + t.qty_in - t.qty_out + t.returned - t.gift),
+  }));
+}
+
 function ProductsReportPage() {
   const { data: factoryId } = useFactoryId();
   const today = lagosToday();
-  const [date, setDate] = useState(today);
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
   const [q, setQ] = useState("");
 
   useRealtimeInvalidate(
@@ -89,20 +150,9 @@ function ProductsReportPage() {
   const [giftProduct, setGiftProduct] = useState<string | null>(null);
 
   const report = useQuery({
-    queryKey: ["warehouse-products-report", factoryId, date],
-    enabled: !!factoryId && !!date,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc(
-        "warehouse_products_report" as never,
-        { p_factory: factoryId, p_date: date } as never,
-      );
-      if (error) throw error;
-      return ((data ?? []) as unknown as Row[]).map((r) => {
-        const out = { ...r };
-        for (const c of COLS) out[c] = Number(r[c] ?? 0);
-        return out;
-      });
-    },
+    queryKey: ["warehouse-products-report", factoryId, from, to],
+    enabled: !!factoryId && !!from && !!to,
+    queryFn: () => fetchPeriod(factoryId!, from, to),
   });
 
   const rows = useMemo(() => {
@@ -113,12 +163,9 @@ function ProductsReportPage() {
   const anyAdjusted = rows.some((r) => r.adjusted !== 0);
 
   if (!factoryId) return null;
-  const dayLabel = new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+  const oneDay = from === to;
+  const dayLabel = oneDay ? dayName(from) : `${dayName(from)} to ${dayName(to)}`;
+  const fileDates = oneDay ? from : `${from}-to-${to}`;
 
   return (
     <div className="space-y-6">
@@ -131,11 +178,15 @@ function ProductsReportPage() {
       </div>
 
       <Card className="rounded-2xl">
-        <CardHeader className="flex flex-row flex-wrap items-end justify-between gap-3 space-y-0">
+        <CardHeader className="flex flex-row flex-wrap items-end gap-3 space-y-0">
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">
-              <div className="text-xs text-muted-foreground">Date</div>
-              <DatePicker value={date} max={today} onChange={setDate} />
+              <div className="text-xs text-muted-foreground">From</div>
+              <DatePicker value={from} max={to} onChange={setFrom} />
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs text-muted-foreground">To</div>
+              <DatePicker value={to} min={from} max={today} onChange={setTo} />
             </div>
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">Filter by product</div>
@@ -153,7 +204,8 @@ function ProductsReportPage() {
           <ReportActions
             department="Warehouse Department"
             title="All Products Report"
-            fileName={`warehouse-products-report-${date}`}
+            fileName={`warehouse-products-report-${fileDates}`}
+            printLabel="Print report"
             columns={[
               { key: "sn", label: "S/N" },
               { key: "product", label: "Product" },
@@ -165,7 +217,7 @@ function ProductsReportPage() {
               { key: "gift", label: "Gift/Sample" },
               ...(anyAdjusted ? [{ key: "adjusted", label: "Adjusted / B/F" }] : []),
               { key: "balance", label: "Balance" },
-              { key: "date", label: "Date" },
+              ...(oneDay ? [{ key: "date", label: "Date" }] : []),
             ]}
             rows={[
               ...rows.map((r, i) => ({
@@ -179,7 +231,7 @@ function ProductsReportPage() {
                 gift: num(r.gift),
                 adjusted: signed(r.adjusted),
                 balance: num(r.balance),
-                date,
+                date: from,
               })),
               ...(rows.length
                 ? [
@@ -216,7 +268,7 @@ function ProductsReportPage() {
                 <TableHead className="text-right">Gift/Sample</TableHead>
                 {anyAdjusted && <TableHead className="text-right">Adjusted / B/F</TableHead>}
                 <TableHead className="text-right">Balance</TableHead>
-                <TableHead>Date</TableHead>
+                {oneDay && <TableHead>Date</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -258,13 +310,17 @@ function ProductsReportPage() {
                     </TableCell>
                   )}
                   <TableCell className="text-right font-semibold">{num(r.balance)}</TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">{date}</TableCell>
+                  {oneDay && (
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {from}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={anyAdjusted ? 11 : 10}
+                    colSpan={(anyAdjusted ? 10 : 9) + (oneDay ? 1 : 0)}
                     className="py-8 text-center text-muted-foreground"
                   >
                     {report.isLoading
@@ -286,15 +342,15 @@ function ProductsReportPage() {
                       {c === "adjusted" ? signed(sum(c)) : num(sum(c))}
                     </TableCell>
                   ))}
-                  <TableCell />
+                  {oneDay && <TableCell />}
                 </TableRow>
               </TableFooter>
             )}
           </Table>
           {anyAdjusted && (
             <p className="mt-3 text-xs text-muted-foreground">
-              Adjusted / B/F: stock corrections on the day, and the balance brought forward from the
-              old system on 30 Oct 2026. Opening + Qty In − Qty Out + Returned − Gift/Sample +
+              Adjusted / B/F: stock corrections in the period, and the balance brought forward from
+              the old system on 30 Oct 2026. Opening + Qty In − Qty Out + Returned − Gift/Sample +
               Adjusted = Balance.
             </p>
           )}
@@ -316,7 +372,8 @@ function ProductsReportPage() {
 
       <GiftDetails
         factoryId={factoryId}
-        date={date}
+        from={from}
+        to={to}
         dayLabel={dayLabel}
         productId={giftProduct}
         productName={rows.find((r) => r.product_id === giftProduct)?.product}
@@ -342,33 +399,39 @@ type GiftLine = {
   posted_by: string;
 };
 
-const giftTime = (at: string) =>
-  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const giftTime = (at: string, withDay: boolean) =>
+  new Date(at).toLocaleString([], {
+    ...(withDay ? { day: "numeric", month: "short" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
 // Every Chairman's gift and PR / sample that left the Warehouse on the day
 // (warehouse_gift_details, 20261108100000): who it went to, what, how many,
 // its worth at selling price and who posted it.
 function GiftDetails({
   factoryId,
-  date,
+  from,
+  to,
   dayLabel,
   productId,
   productName,
   onShowAll,
 }: {
   factoryId: string;
-  date: string;
+  from: string;
+  to: string;
   dayLabel: string;
   productId: string | null;
   productName?: string;
   onShowAll: () => void;
 }) {
   const gifts = useQuery({
-    queryKey: ["warehouse-gift-details", factoryId, date],
+    queryKey: ["warehouse-gift-details", factoryId, from, to],
     queryFn: async () => {
       const { data, error } = await supabase.rpc(
         "warehouse_gift_details" as never,
-        { p_factory: factoryId, p_from: date, p_to: date } as never,
+        { p_factory: factoryId, p_from: from, p_to: to } as never,
       );
       if (error) throw error;
       return ((data ?? []) as unknown as GiftLine[]).map((g) => ({
@@ -391,7 +454,7 @@ function GiftDetails({
             Gift / Sample details{productId && productName ? ` — ${productName}` : ""}
           </CardTitle>
           <p className="text-xs text-muted-foreground">
-            Chairman&apos;s gifts and PR / samples given out of the Warehouse on {dayLabel}.
+            Chairman&apos;s gifts and PR / samples given out of the Warehouse: {dayLabel}.
             {productId && (
               <>
                 {" "}
@@ -405,7 +468,7 @@ function GiftDetails({
         <ReportActions
           department="Warehouse Department"
           title="Gift / Sample details"
-          fileName={`warehouse-gifts-${date}`}
+          fileName={`warehouse-gifts-${from === to ? from : `${from}-to-${to}`}`}
           columns={[
             { key: "time", label: "Time" },
             { key: "reference", label: "Reference" },
@@ -419,7 +482,7 @@ function GiftDetails({
           ]}
           rows={[
             ...list.map((g) => ({
-              time: giftTime(g.at),
+              time: giftTime(g.at, from !== to),
               reference: g.reference,
               kind: g.kind,
               given_to: g.given_to || "—",
@@ -467,7 +530,7 @@ function GiftDetails({
             {list.map((g, i) => (
               <TableRow key={`${g.reference}-${g.product_id}-${i}`}>
                 <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {giftTime(g.at)}
+                  {giftTime(g.at, from !== to)}
                 </TableCell>
                 <TableCell className="font-mono text-xs">{g.reference}</TableCell>
                 <TableCell>{g.kind}</TableCell>
@@ -490,7 +553,7 @@ function GiftDetails({
                     ? "Loading…"
                     : gifts.isError
                       ? (gifts.error as Error).message
-                      : "No gifts or samples on this day."}
+                      : "No gifts or samples in this period."}
                 </TableCell>
               </TableRow>
             )}
