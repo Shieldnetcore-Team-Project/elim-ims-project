@@ -642,6 +642,9 @@ function MaintenancePage() {
           <TabsTrigger value="parts">
             <Package className="mr-1.5 h-4 w-4" /> Parts Inventory
           </TabsTrigger>
+          <TabsTrigger value="fuel-oil">
+            <Fuel className="mr-1.5 h-4 w-4" /> Fuel & Oil
+          </TabsTrigger>
           <TabsTrigger value="log">
             <Wrench className="mr-1.5 h-4 w-4" /> Maintenance Log
           </TabsTrigger>
@@ -664,9 +667,6 @@ function MaintenancePage() {
           </TabsTrigger>
           {isLugbe && (
             <>
-              <TabsTrigger value="fuel-oil">
-                <Fuel className="mr-1.5 h-4 w-4" /> Fuel & Oil
-              </TabsTrigger>
               <TabsTrigger value="bills-repairs">
                 <Wrench className="mr-1.5 h-4 w-4" /> Bills & Repairs
               </TabsTrigger>
@@ -817,17 +817,18 @@ function MaintenancePage() {
           />
         </TabsContent>
 
+        <TabsContent value="fuel-oil" className="pt-4">
+          <FuelOilTab
+            factoryId={factoryId}
+            vehicles={vehicles.data ?? []}
+            canCreate={write}
+            canEdit={canEdit("logistics")}
+            canDelete={canDelete("logistics")}
+          />
+        </TabsContent>
+
         {isLugbe && (
           <>
-            <TabsContent value="fuel-oil" className="pt-4">
-              <FuelOilTab
-                factoryId={factoryId}
-                vehicles={vehicles.data ?? []}
-                canCreate={write}
-                canEdit={canEdit("logistics")}
-                canDelete={canDelete("logistics")}
-              />
-            </TabsContent>
             <TabsContent value="bills-repairs" className="pt-4">
               <BillsRepairsTab
                 factoryId={factoryId}

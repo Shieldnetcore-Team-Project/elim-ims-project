@@ -694,6 +694,24 @@ export function PartsInventoryTab({
                 onChange={(e) => setStockForm({ ...stockForm, notes: e.target.value })}
               />
             </div>
+            {!stockValid && !overAvailable && (
+              <p className="text-xs text-muted-foreground">
+                To save:{" "}
+                {[
+                  !stockForm.part_id && "pick the part",
+                  (!stockForm.quantity || stockQty === 0) && "enter the quantity",
+                  stockForm.movement_type === "purchased" &&
+                    stockForm.unit_cost === "" &&
+                    "enter the unit cost",
+                  stockForm.movement_type === "adjustment" &&
+                    !stockForm.notes.trim() &&
+                    "give a reason",
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                .
+              </p>
+            )}
             {overAvailable && (
               <p className="text-xs text-destructive">
                 Only {num(stockAvailable)} {stockPart?.unit} available
