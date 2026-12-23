@@ -87,7 +87,10 @@ export type ModuleKey =
   | "auth-users"
   | "marketer-accounts"
   | "distributor-accounts"
-  | "preform-production";
+  | "preform-production"
+  // Online orders from the website.
+  | "web-orders"
+  | "web-vouchers";
 
 export const ALL_MODULES: ModuleKey[] = [
   "dashboard",
@@ -125,6 +128,8 @@ export const ALL_MODULES: ModuleKey[] = [
   "marketer-accounts",
   "distributor-accounts",
   "preform-production",
+  "web-orders",
+  "web-vouchers",
 ];
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -163,6 +168,8 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   "marketer-accounts": "Marketer & Retail Accounts",
   "distributor-accounts": "Distributor Accounts",
   "preform-production": "Preform Production (Blowing)",
+  "web-orders": "Online Orders (Sales Manager)",
+  "web-vouchers": "Online Delivery Vouchers",
 };
 
 // Level 2 of the dual-operation model: independent, non-hierarchical action

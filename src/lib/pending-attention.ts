@@ -300,6 +300,16 @@ export function usePendingAttention() {
         .neq("submitted_by", uid ?? ""),
   );
 
+  // Website bookings to confirm and payment receipts to check. They belong to
+  // Kubwa, which takes the online orders.
+  const webOrders = useCount("web-orders", isKubwa && canView("web-orders"), uid, fid, () =>
+    (supabase as any)
+      .from("web_orders")
+      .select("id", { count: "exact", head: true })
+      .neq("status", "REJECTED")
+      .or("status.eq.NEW,payment_status.eq.SUBMITTED"),
+  );
+
   useRealtimeInvalidate(
     [
       "customer_account_adjustments",
@@ -341,6 +351,12 @@ export function usePendingAttention() {
       label: "Customer account adjustments pending",
       to: "/customers",
       query: customerAdjustments,
+    },
+    {
+      key: "web-orders",
+      label: "Online orders to confirm or payments to check",
+      to: "/sales-manager",
+      query: webOrders,
     },
     { key: "sales", label: "Sales awaiting approval", to: "/sales", query: sales },
     {

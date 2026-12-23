@@ -25,6 +25,7 @@ import { Route as AppCostingRouteImport } from './routes/_app.costing'
 import { Route as AppCreditSalesRouteImport } from './routes/_app.credit-sales'
 import { Route as AppCustomersRouteImport } from './routes/_app.customers'
 import { Route as AppDashboardRouteImport } from './routes/_app.dashboard'
+import { Route as AppDeliveryVouchersRouteImport } from './routes/_app.delivery-vouchers'
 import { Route as AppDistributionRouteImport } from './routes/_app.distribution'
 import { Route as AppDistributorAccountsRouteImport } from './routes/_app.distributor-accounts'
 import { Route as AppEmployeesRouteImport } from './routes/_app.employees'
@@ -52,6 +53,7 @@ import { Route as AppRetailOutletRouteImport } from './routes/_app.retail-outlet
 import { Route as AppRetailSummaryRouteImport } from './routes/_app.retail-summary'
 import { Route as AppRoleManagementRouteImport } from './routes/_app.role-management'
 import { Route as AppSalesRouteImport } from './routes/_app.sales'
+import { Route as AppSalesManagerRouteImport } from './routes/_app.sales-manager'
 import { Route as AppSalesReturnsRouteImport } from './routes/_app.sales-returns'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as AppStoreIssuesRouteImport } from './routes/_app.store-issues'
@@ -148,6 +150,11 @@ const AppCustomersRoute = AppCustomersRouteImport.update({
 const AppDashboardRoute = AppDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDeliveryVouchersRoute = AppDeliveryVouchersRouteImport.update({
+  id: '/delivery-vouchers',
+  path: '/delivery-vouchers',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDistributionRoute = AppDistributionRouteImport.update({
@@ -285,6 +292,11 @@ const AppSalesRoute = AppSalesRouteImport.update({
   path: '/sales',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSalesManagerRoute = AppSalesManagerRouteImport.update({
+  id: '/sales-manager',
+  path: '/sales-manager',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSalesReturnsRoute = AppSalesReturnsRouteImport.update({
   id: '/sales-returns',
   path: '/sales-returns',
@@ -397,6 +409,7 @@ export interface FileRoutesByFullPath {
   '/credit-sales': typeof AppCreditSalesRoute
   '/customers': typeof AppCustomersRoute
   '/dashboard': typeof AppDashboardRoute
+  '/delivery-vouchers': typeof AppDeliveryVouchersRoute
   '/distribution': typeof AppDistributionRoute
   '/distributor-accounts': typeof AppDistributorAccountsRoute
   '/employees': typeof AppEmployeesRoute
@@ -424,6 +437,7 @@ export interface FileRoutesByFullPath {
   '/retail-summary': typeof AppRetailSummaryRoute
   '/role-management': typeof AppRoleManagementRoute
   '/sales': typeof AppSalesRoute
+  '/sales-manager': typeof AppSalesManagerRoute
   '/sales-returns': typeof AppSalesReturnsRoute
   '/settings': typeof AppSettingsRoute
   '/store-issues': typeof AppStoreIssuesRoute
@@ -458,6 +472,7 @@ export interface FileRoutesByTo {
   '/credit-sales': typeof AppCreditSalesRoute
   '/customers': typeof AppCustomersRoute
   '/dashboard': typeof AppDashboardRoute
+  '/delivery-vouchers': typeof AppDeliveryVouchersRoute
   '/distribution': typeof AppDistributionRoute
   '/distributor-accounts': typeof AppDistributorAccountsRoute
   '/employees': typeof AppEmployeesRoute
@@ -485,6 +500,7 @@ export interface FileRoutesByTo {
   '/retail-summary': typeof AppRetailSummaryRoute
   '/role-management': typeof AppRoleManagementRoute
   '/sales': typeof AppSalesRoute
+  '/sales-manager': typeof AppSalesManagerRoute
   '/sales-returns': typeof AppSalesReturnsRoute
   '/settings': typeof AppSettingsRoute
   '/store-issues': typeof AppStoreIssuesRoute
@@ -522,6 +538,7 @@ export interface FileRoutesById {
   '/_app/credit-sales': typeof AppCreditSalesRoute
   '/_app/customers': typeof AppCustomersRoute
   '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/delivery-vouchers': typeof AppDeliveryVouchersRoute
   '/_app/distribution': typeof AppDistributionRoute
   '/_app/distributor-accounts': typeof AppDistributorAccountsRoute
   '/_app/employees': typeof AppEmployeesRoute
@@ -549,6 +566,7 @@ export interface FileRoutesById {
   '/_app/retail-summary': typeof AppRetailSummaryRoute
   '/_app/role-management': typeof AppRoleManagementRoute
   '/_app/sales': typeof AppSalesRoute
+  '/_app/sales-manager': typeof AppSalesManagerRoute
   '/_app/sales-returns': typeof AppSalesReturnsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/store-issues': typeof AppStoreIssuesRoute
@@ -586,6 +604,7 @@ export interface FileRouteTypes {
     | '/credit-sales'
     | '/customers'
     | '/dashboard'
+    | '/delivery-vouchers'
     | '/distribution'
     | '/distributor-accounts'
     | '/employees'
@@ -613,6 +632,7 @@ export interface FileRouteTypes {
     | '/retail-summary'
     | '/role-management'
     | '/sales'
+    | '/sales-manager'
     | '/sales-returns'
     | '/settings'
     | '/store-issues'
@@ -647,6 +667,7 @@ export interface FileRouteTypes {
     | '/credit-sales'
     | '/customers'
     | '/dashboard'
+    | '/delivery-vouchers'
     | '/distribution'
     | '/distributor-accounts'
     | '/employees'
@@ -674,6 +695,7 @@ export interface FileRouteTypes {
     | '/retail-summary'
     | '/role-management'
     | '/sales'
+    | '/sales-manager'
     | '/sales-returns'
     | '/settings'
     | '/store-issues'
@@ -710,6 +732,7 @@ export interface FileRouteTypes {
     | '/_app/credit-sales'
     | '/_app/customers'
     | '/_app/dashboard'
+    | '/_app/delivery-vouchers'
     | '/_app/distribution'
     | '/_app/distributor-accounts'
     | '/_app/employees'
@@ -737,6 +760,7 @@ export interface FileRouteTypes {
     | '/_app/retail-summary'
     | '/_app/role-management'
     | '/_app/sales'
+    | '/_app/sales-manager'
     | '/_app/sales-returns'
     | '/_app/settings'
     | '/_app/store-issues'
@@ -875,6 +899,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof AppDashboardRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/delivery-vouchers': {
+      id: '/_app/delivery-vouchers'
+      path: '/delivery-vouchers'
+      fullPath: '/delivery-vouchers'
+      preLoaderRoute: typeof AppDeliveryVouchersRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/distribution': {
@@ -1066,6 +1097,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSalesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sales-manager': {
+      id: '/_app/sales-manager'
+      path: '/sales-manager'
+      fullPath: '/sales-manager'
+      preLoaderRoute: typeof AppSalesManagerRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/sales-returns': {
       id: '/_app/sales-returns'
       path: '/sales-returns'
@@ -1225,6 +1263,7 @@ interface AppRouteChildren {
   AppCreditSalesRoute: typeof AppCreditSalesRoute
   AppCustomersRoute: typeof AppCustomersRoute
   AppDashboardRoute: typeof AppDashboardRoute
+  AppDeliveryVouchersRoute: typeof AppDeliveryVouchersRoute
   AppDistributionRoute: typeof AppDistributionRoute
   AppDistributorAccountsRoute: typeof AppDistributorAccountsRoute
   AppEmployeesRoute: typeof AppEmployeesRoute
@@ -1252,6 +1291,7 @@ interface AppRouteChildren {
   AppRetailSummaryRoute: typeof AppRetailSummaryRoute
   AppRoleManagementRoute: typeof AppRoleManagementRoute
   AppSalesRoute: typeof AppSalesRoute
+  AppSalesManagerRoute: typeof AppSalesManagerRoute
   AppSalesReturnsRoute: typeof AppSalesReturnsRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStoreIssuesRoute: typeof AppStoreIssuesRoute
@@ -1283,6 +1323,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppCreditSalesRoute: AppCreditSalesRoute,
   AppCustomersRoute: AppCustomersRoute,
   AppDashboardRoute: AppDashboardRoute,
+  AppDeliveryVouchersRoute: AppDeliveryVouchersRoute,
   AppDistributionRoute: AppDistributionRoute,
   AppDistributorAccountsRoute: AppDistributorAccountsRoute,
   AppEmployeesRoute: AppEmployeesRoute,
@@ -1310,6 +1351,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppRetailSummaryRoute: AppRetailSummaryRoute,
   AppRoleManagementRoute: AppRoleManagementRoute,
   AppSalesRoute: AppSalesRoute,
+  AppSalesManagerRoute: AppSalesManagerRoute,
   AppSalesReturnsRoute: AppSalesReturnsRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStoreIssuesRoute: AppStoreIssuesRoute,

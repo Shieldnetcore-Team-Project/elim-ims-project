@@ -18,6 +18,8 @@ import {
   ClipboardCheck,
   Settings,
   BookOpenCheck,
+  ShoppingBag,
+  Ticket,
 } from "lucide-react";
 import { type ModuleKey } from "@/lib/permissions";
 
@@ -84,6 +86,8 @@ export const nav: { section: string; items: NavItem[] }[] = [
   {
     section: "Operations",
     items: [
+      // Online bookings from the public website.
+      { title: "Sales Manager", url: "/sales-manager", icon: ShoppingBag, module: "web-orders" },
       {
         title: "Retail",
         // POS first and the default (2026-11-02); All activity next.
@@ -262,6 +266,12 @@ export const nav: { section: string; items: NavItem[] }[] = [
     items: [
       { title: "Finance Overview", url: "/finance", icon: Landmark, module: "finance" },
       { title: "Account/Finance", url: "/accountant", icon: BookOpenCheck, module: "finance" },
+      {
+        title: "Delivery Vouchers",
+        url: "/delivery-vouchers",
+        icon: Ticket,
+        module: "web-vouchers",
+      },
       {
         // Money owed by and collected from marketers, the retail outlet and
         // distributors (credit customers): Accounting's, not the Warehouse's.
