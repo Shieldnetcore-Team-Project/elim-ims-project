@@ -57,7 +57,9 @@ import {
   Search,
   ChevronDown,
   ChevronRight,
+  Undo2,
 } from "lucide-react";
+import { ShopProductReturnDialog } from "@/components/retail/shop-product-return-dialog";
 import { money, num } from "@/lib/format";
 import { shortLines } from "@/lib/stock-short";
 import { StockShortNotice } from "@/components/warehouse/stock-short";
@@ -319,6 +321,30 @@ function SalesPage() {
   });
   // New Sale here sells from the shop, as on the Retail Outlet page.
   const shopId = (outlets.data?.find((o) => o.status === "active") ?? outlets.data?.[0])?.id;
+
+  // Retail POS has no Delete: a customer handing a product back uses Return
+  // (the Retail Outlet page's Return Product), in both factories.
+  const [returning, setReturning] = useState(false);
+  const returnProducts = useQuery({
+    queryKey: ["pos-return-products", shopId],
+    enabled: returning && !!shopId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("rep_stock")
+        .select("product_id,products(name,unit,unit_price)")
+        .eq("sales_rep_id", shopId!);
+      if (error) throw error;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return ((data ?? []) as any[])
+        .filter((r) => r.products)
+        .map((r) => ({
+          id: r.product_id as string,
+          name: r.products.name as string,
+          unit: r.products.unit as string,
+          price: Number(r.products.unit_price ?? 0),
+        }));
+    },
+  });
 
   const sales = useQuery({
     queryKey: ["sales-list", factoryId, warehouseView ? "warehouse" : "pos"],
@@ -731,7 +757,18 @@ function SalesPage() {
                 <Pencil className="h-4 w-4" />
               </Button>
             )}
-            {canDeleteRow && (
+            {!warehouseView && write && shopId && s.status === "posted" && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1"
+                title="Customer returned a product"
+                onClick={() => setReturning(true)}
+              >
+                <Undo2 className="h-4 w-4" /> Return
+              </Button>
+            )}
+            {canDeleteRow && warehouseView && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -1138,6 +1175,21 @@ function SalesPage() {
         )}
       </Dialog>
 
+      {shopId && (
+        <Dialog open={returning} onOpenChange={setReturning}>
+          {returning && (
+            <ShopProductReturnDialog
+              outletId={shopId}
+              outletName="the shop"
+              products={returnProducts.data ?? []}
+              onDone={() => {
+                setReturning(false);
+                qc.invalidateQueries({ queryKey: ["sales-list"] });
+              }}
+            />
+          )}
+        </Dialog>
+      )}
       <RequestDeleteDialog
         open={!!deleteTarget}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
