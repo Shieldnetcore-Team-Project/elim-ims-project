@@ -309,6 +309,26 @@ export function FuelOilTab({
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const [newItem, setNewItem] = useState<{ name: string; unit: string; kind: string } | null>(null);
+  const addItem = useMutation({
+    mutationFn: async (f: { name: string; unit: string; kind: string }) => {
+      const { data, error } = await db.rpc("maintenance_add_item", {
+        p_factory: factoryId,
+        p_name: f.name,
+        p_unit: f.unit,
+        p_kind: f.kind,
+      });
+      if (error) throw error;
+      return data as string;
+    },
+    onSuccess: (id) => {
+      toast.success("Item added to the Store");
+      setNewItem(null);
+      setRcv((r) => (r ? { ...r, material_id: id } : r));
+      invalidate();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const removeRcv = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await db.rpc("maintenance_remove_receipt", { p_id: id });
@@ -629,6 +649,70 @@ export function FuelOilTab({
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!newItem} onOpenChange={(o) => !o && setNewItem(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Add an oil / fuel / solvent item</DialogTitle>
+          </DialogHeader>
+          {newItem && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <Label>Name</Label>
+                <Input
+                  value={newItem.name}
+                  onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
+                  placeholder="e.g. HYDRAULIC OIL"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label>Type</Label>
+                  <Select
+                    value={newItem.kind}
+                    onValueChange={(v) => setNewItem({ ...newItem, kind: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="oil">Oil</SelectItem>
+                      <SelectItem value="fuel">Fuel</SelectItem>
+                      <SelectItem value="solvent">Solvent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label>Unit</Label>
+                  <Select
+                    value={newItem.unit}
+                    onValueChange={(v) => setNewItem({ ...newItem, unit: v })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Litre">Litre</SelectItem>
+                      <SelectItem value="Piece">Piece</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                It is added to the Store at 0 — then receive what was bought.
+              </p>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              disabled={!newItem?.name.trim() || addItem.isPending}
+              onClick={() => newItem && addItem.mutate(newItem)}
+            >
+              Add
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!rcv} onOpenChange={(o) => !o && setRcv(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -638,7 +722,18 @@ export function FuelOilTab({
             <div className="space-y-3">
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Item</Label>
+                  <div className="flex items-center justify-between">
+                    <Label>Item</Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 gap-1 px-1 text-xs"
+                      onClick={() => setNewItem({ name: "", unit: "Litre", kind: "oil" })}
+                    >
+                      <Plus className="h-3 w-3" /> Add item
+                    </Button>
+                  </div>
                   <Select
                     value={rcv.material_id}
                     onValueChange={(v) => setRcv({ ...rcv, material_id: v })}
