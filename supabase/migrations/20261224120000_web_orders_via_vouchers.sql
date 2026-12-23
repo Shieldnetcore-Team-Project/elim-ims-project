@@ -18,6 +18,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.web_staff_order(uuid, public.module_key, public.action_key) FROM PUBLIC, anon, authenticated;
 
 DROP POLICY IF EXISTS "accounts reads paid web orders" ON public.web_orders;
+DROP POLICY IF EXISTS "accounts reads web orders" ON public.web_orders;
 CREATE POLICY "accounts reads web orders" ON public.web_orders FOR SELECT TO authenticated
   USING (public.has_permission(auth.uid(), 'web-vouchers'::public.module_key, 'view'::public.action_key));
 DROP POLICY IF EXISTS "accounts reads web receipts" ON public.web_receipts;
