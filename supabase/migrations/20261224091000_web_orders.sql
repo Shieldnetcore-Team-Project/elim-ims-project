@@ -100,18 +100,18 @@ GRANT SELECT ON public.web_orders, public.web_order_events, public.web_receipts,
 GRANT SELECT (id, bank_name, account_name, account_number) ON public.web_settings TO authenticated;
 
 CREATE POLICY "sales manager reads web orders" ON public.web_orders FOR SELECT TO authenticated
-  USING (public.has_permission(auth.uid(), 'web-orders', 'view'));
+  USING (public.has_permission(auth.uid(), 'web-orders'::public.module_key, 'view'::public.action_key));
 -- Accounting sees an order only once its payment is approved.
 CREATE POLICY "accounts reads paid web orders" ON public.web_orders FOR SELECT TO authenticated
-  USING (payment_status = 'APPROVED' AND public.has_permission(auth.uid(), 'web-vouchers', 'view'));
+  USING (payment_status = 'APPROVED' AND public.has_permission(auth.uid(), 'web-vouchers'::public.module_key, 'view'::public.action_key));
 CREATE POLICY "read web order events" ON public.web_order_events FOR SELECT TO authenticated
-  USING (public.has_permission(auth.uid(), 'web-orders', 'view'));
+  USING (public.has_permission(auth.uid(), 'web-orders'::public.module_key, 'view'::public.action_key));
 CREATE POLICY "read web receipts" ON public.web_receipts FOR SELECT TO authenticated
-  USING (public.has_permission(auth.uid(), 'web-orders', 'view'));
+  USING (public.has_permission(auth.uid(), 'web-orders'::public.module_key, 'view'::public.action_key));
 CREATE POLICY "read web inquiries" ON public.web_inquiries FOR SELECT TO authenticated
-  USING (public.has_permission(auth.uid(), 'web-orders', 'view'));
+  USING (public.has_permission(auth.uid(), 'web-orders'::public.module_key, 'view'::public.action_key));
 CREATE POLICY "read web settings" ON public.web_settings FOR SELECT TO authenticated
-  USING (public.has_permission(auth.uid(), 'web-orders', 'view'));
+  USING (public.has_permission(auth.uid(), 'web-orders'::public.module_key, 'view'::public.action_key));
 
 INSERT INTO public.role_permissions (role, module, action)
 SELECT r.role, r.module::public.module_key, r.action::public.action_key
@@ -332,7 +332,7 @@ END $$;
 CREATE FUNCTION public.web_set_bank_account(p_bank text, p_name text, p_number text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF NOT coalesce(has_permission(auth.uid(), 'web-orders', 'approve'), false) THEN
+  IF NOT coalesce(has_permission(auth.uid(), 'web-orders'::public.module_key, 'approve'::public.action_key), false) THEN
     RAISE EXCEPTION 'You do not have permission to do this.' USING ERRCODE = '42501';
   END IF;
   UPDATE web_settings SET bank_name = trim(p_bank), account_name = trim(p_name),
