@@ -17,6 +17,7 @@ import { entryUrl, usePageAccess } from "@/lib/page-access";
 import { usePendingAttention } from "@/lib/pending-attention";
 import { Badge } from "@/components/ui/badge";
 import { useIsJos } from "@/lib/jos";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import { JosSidebarContent } from "@/components/jos/jos-sidebar";
 
 export function AppSidebar() {
@@ -30,6 +31,8 @@ export function AppSidebar() {
   const { canPage, canEntry } = usePageAccess();
   const { byUrl } = usePendingAttention();
   const isJos = useIsJos();
+  // Delivery Vouchers are Kubwa only (user, 2026-12-24); Kubwa's code is "water".
+  const isKubwa = useActiveFactoryCode() === "water";
 
   return (
     // Opens and collapses only through the toggle button (or its keyboard
@@ -61,7 +64,9 @@ export function AppSidebar() {
         {isJos && <JosSidebarContent />}
         {!isJos &&
           nav.map((group) => {
-            const items = group.items.filter((item) => canEntry(item.title));
+            const items = group.items.filter(
+              (item) => canEntry(item.title) && (isKubwa || item.url !== "/delivery-vouchers"),
+            );
             if (items.length === 0) return null;
             return (
               <SidebarGroup key={group.section}>

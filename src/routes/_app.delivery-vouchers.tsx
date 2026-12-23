@@ -5,6 +5,7 @@ import { RequireAccess } from "@/components/layout/require-access";
 import { OrderSummary } from "@/components/web-orders/order-summary";
 import { writeVoucher } from "@/components/web-orders/print-voucher";
 import { usePermissions } from "@/lib/permissions";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import { db, STATUS_LABEL, useWebAction, useWebOrders, type WebOrder } from "@/lib/web-orders";
 import { money } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
@@ -37,10 +38,18 @@ export const Route = createFileRoute("/_app/delivery-vouchers")({
 });
 
 function DeliveryVouchersPage() {
+  const factory = useActiveFactoryCode();
   const orders = useWebOrders({ paidOnly: true });
   const [openId, setOpenId] = useState<string | null>(null);
   const list = orders.data ?? [];
   const open = list.find((o) => o.id === openId);
+
+  if (factory !== "water")
+    return (
+      <p className="text-sm text-muted-foreground">
+        Delivery Vouchers are handled in the Kubwa Factory. Switch to Kubwa to open them.
+      </p>
+    );
 
   return (
     <div className="space-y-4">
