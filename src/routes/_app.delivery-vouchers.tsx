@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { RequireAccess } from "@/components/layout/require-access";
+import { OrderActions } from "@/components/web-orders/order-actions";
 import { OrderSummary } from "@/components/web-orders/order-summary";
 import { writeVoucher } from "@/components/web-orders/print-voucher";
 import { usePermissions } from "@/lib/permissions";
@@ -11,6 +12,7 @@ import { money } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,12 +39,36 @@ export const Route = createFileRoute("/_app/delivery-vouchers")({
   ),
 });
 
+const VIEWS: { id: string; label: string; match: (o: WebOrder) => boolean }[] = [
+  { id: "new", label: "New bookings", match: (o) => o.status === "NEW" },
+  {
+    id: "receipts",
+    label: "Receipts to check",
+    match: (o) => o.payment_status === "SUBMITTED" && o.status !== "REJECTED",
+  },
+  {
+    id: "unpaid",
+    label: "Awaiting payment",
+    match: (o) => o.status === "ACCEPTED" && o.payment_status !== "SUBMITTED",
+  },
+  {
+    id: "voucher",
+    label: "Paid: voucher",
+    match: (o) => o.payment_status === "APPROVED" && o.status !== "DELIVERED",
+  },
+  { id: "done", label: "Delivered", match: (o) => o.status === "DELIVERED" },
+  { id: "all", label: "All", match: () => true },
+];
+
 function DeliveryVouchersPage() {
   const factory = useActiveFactoryCode();
-  const orders = useWebOrders({ paidOnly: true });
+  const orders = useWebOrders();
   const [openId, setOpenId] = useState<string | null>(null);
-  const list = orders.data ?? [];
-  const open = list.find((o) => o.id === openId);
+  const [view, setView] = useState("new");
+  const all = orders.data ?? [];
+  const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
+  const list = all.filter(current.match);
+  const open = all.find((o) => o.id === openId);
 
   if (factory !== "water")
     return (
@@ -56,9 +82,18 @@ function DeliveryVouchersPage() {
       <div>
         <h1 className="text-2xl font-semibold">Delivery Vouchers</h1>
         <p className="text-sm text-muted-foreground">
-          Online orders whose payment the Sales Manager has confirmed.
+          Website bookings land here: confirm the order, check the payment, then give the driver a voucher.
         </p>
       </div>
+      <Tabs value={view} onValueChange={setView}>
+        <TabsList className="h-auto flex-wrap">
+          {VIEWS.map((v) => (
+            <TabsTrigger key={v.id} value={v.id}>
+              {v.label} ({all.filter(v.match).length})
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
       <Card>
         <CardContent className="overflow-x-auto p-0">
           <Table>
@@ -67,7 +102,7 @@ function DeliveryVouchersPage() {
                 <TableHead>Order</TableHead>
                 <TableHead>Voucher</TableHead>
                 <TableHead>Customer</TableHead>
-                <TableHead className="text-right">Paid</TableHead>
+                <TableHead className="text-right">Total</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead />
               </TableRow>
@@ -78,7 +113,7 @@ function DeliveryVouchersPage() {
                   <TableCell className="font-mono">{o.order_reference}</TableCell>
                   <TableCell className="font-mono">{o.voucher_number ?? "—"}</TableCell>
                   <TableCell>{o.customer.fullName}</TableCell>
-                  <TableCell className="text-right">{money(o.amount_paid ?? 0)}</TableCell>
+                  <TableCell className="text-right">{money(o.total_amount)}</TableCell>
                   <TableCell>
                     <Badge variant="secondary">{STATUS_LABEL[o.status] ?? o.status}</Badge>
                   </TableCell>
@@ -96,7 +131,7 @@ function DeliveryVouchersPage() {
                       ? "Loading..."
                       : orders.error
                         ? "Couldn't load the orders."
-                        : "No paid orders yet."}
+                        : "Nothing here."}
                   </TableCell>
                 </TableRow>
               )}
@@ -106,7 +141,12 @@ function DeliveryVouchersPage() {
       </Card>
       <Dialog open={!!open} onOpenChange={(v) => !v && setOpenId(null)}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          {open && <Voucher key={open.id} order={open} />}
+          {open &&
+            (open.payment_status === "APPROVED" ? (
+              <Voucher key={open.id} order={open} />
+            ) : (
+              <OrderActions key={open.id} order={open} />
+            ))}
         </DialogContent>
       </Dialog>
     </div>
