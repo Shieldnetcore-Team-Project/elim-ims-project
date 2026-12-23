@@ -8,6 +8,7 @@ import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 
 // Confirm / reject a booking, look at its receipts, approve the payment.
@@ -18,7 +19,7 @@ export function OrderActions({ order }: { order: WebOrder }) {
   // Accounts (Delivery Vouchers) holds the same rights under web-vouchers.
   const can = (m: "web-orders", a: "confirm" | "approve" | "edit") =>
     perms.can(m, a) || perms.can("web-vouchers", a);
-  const [amount, setAmount] = useState(String(order.total_amount));
+  const [amount, setAmount] = useState<number>(Number(order.total_amount));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const run = async (fn: string, args: Record<string, unknown>, done: string) => {
@@ -60,19 +61,14 @@ export function OrderActions({ order }: { order: WebOrder }) {
             Check the money has reached the bank before approving.
           </p>
           <Label htmlFor="amount">Amount received</Label>
-          <Input
-            id="amount"
-            type="number"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
+          <MoneyInput id="amount" value={amount} onChange={setAmount} />
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={busy || order.status !== "ACCEPTED"}
               onClick={() =>
                 run(
                   "web_review_payment",
-                  { p_id, p_approve: true, p_amount: Number(amount), p_note: null },
+                  { p_id, p_approve: true, p_amount: amount, p_note: null },
                   "Payment approved and sent to Accounting",
                 )
               }
