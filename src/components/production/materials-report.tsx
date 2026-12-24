@@ -96,6 +96,18 @@ const bottleCl = (name: string) => {
   return ltr ? Number(ltr[1]) * 100 : 9999;
 };
 
+// The month's last day, or today while the month is still running.
+const monthEnd = (month: string) => {
+  const [y, m] = month.split("-").map(Number);
+  const last = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  return last > localDay() ? localDay() : last;
+};
+const monthName = (month: string) =>
+  new Date(`${month}-01T00:00:00`).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+  });
+
 // Qty Used is everything used, the damaged included; Damages is the part of
 // it that was spoiled (20261029200000).
 const balanceOf = (l: Omit<Line, "key" | "material_id">) =>
@@ -131,26 +143,48 @@ export function ProductionMaterialsReport({ factoryId }: { factoryId: string }) 
   const rows = useQuery({
     queryKey: ["production-material-reports", factoryId, from, to],
     queryFn: async () => {
-      let query = supabase
-        .from("production_material_reports" as never)
-        .select(
-          "id,report_date,material_name,unit,opening,qty_in,total,qty_used,damages,replaced,balance,remarks,created_by_name,created_at",
-        )
-        .eq("factory_id", factoryId);
-      if (from) query = query.gte("report_date", from);
-      if (to) query = query.lte("report_date", to);
-      const { data, error } = await query
-        .order("report_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(2000);
-      if (error) throw error;
-      return (data ?? []) as unknown as ReportRow[];
+      // Read in pages: the API gives at most 1,000 lines a request, and a long
+      // period's totals must count every line.
+      const all: ReportRow[] = [];
+      for (let page = 0; ; page += 1000) {
+        let query = supabase
+          .from("production_material_reports" as never)
+          .select(
+            "id,report_date,material_name,unit,opening,qty_in,total,qty_used,damages,replaced,balance,remarks,created_by_name,created_at",
+          )
+          .eq("factory_id", factoryId);
+        if (from) query = query.gte("report_date", from);
+        if (to) query = query.lte("report_date", to);
+        const { data, error } = await query
+          .order("report_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(page, page + 999);
+        if (error) throw error;
+        const got = (data ?? []) as unknown as ReportRow[];
+        all.push(...got);
+        if (got.length < 1000) return all;
+      }
     },
   });
 
   // "Period total" (user, 2026-11-23): one row per material for the whole
   // From–To range instead of a row per day; a material can be picked alone.
-  const [view, setView] = useState<"days" | "total">("days");
+  // "Monthly report" (user, 2026-12-24): only the total processed per
+  // material for a month or a From–To period, no other figures.
+  const [view, setView] = useState<"days" | "total" | "monthly">("days");
+  const month = from && to && from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : "";
+  const wholeMonth = !!month && from === `${month}-01` && to === monthEnd(month);
+  const pickMonth = (m: string) => {
+    if (!m) return;
+    setFromDay(`${m}-01`);
+    setToDay(monthEnd(m));
+  };
+  const changeView = (v: "days" | "total" | "monthly") => {
+    setView(v);
+    // Opens on this month, not on today alone.
+    if (v === "monthly" && oneDay) pickMonth(localDay().slice(0, 7));
+  };
   const [material, setMaterial] = useState("all");
   const materialNames = useMemo(
     () =>
@@ -195,7 +229,8 @@ export function ProductionMaterialsReport({ factoryId }: { factoryId: string }) 
     return [...by.values()].sort((a, b) => a.material.localeCompare(b.material));
   }, [shown]);
   const isTotal = view === "total";
-  const hasRows = isTotal ? totals.length > 0 : shown.length > 0;
+  const isMonthly = view === "monthly";
+  const hasRows = view === "days" ? shown.length > 0 : totals.length > 0;
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["production-material-reports"] });
@@ -205,72 +240,96 @@ export function ProductionMaterialsReport({ factoryId }: { factoryId: string }) 
   const periodSlug =
     !from && !to ? "all" : oneDay ? from : `${from || "start"}-to-${to || localDay()}`;
   const pdf = (action: "download" | "print") =>
-    isTotal
+    isMonthly
       ? letterheadReportPdf(
           {
             department: "Production Department",
             title:
-              material === "all"
-                ? "Process Material — Period Total"
-                : `Process Material — ${material}`,
+              material === "all" ? "Processed Material Report" : `Processed Material — ${material}`,
             settings: settings.data,
-            filename: `process-material-total-${periodSlug}`,
-            subtitle: [rangeLabel],
+            filename: `processed-material-${wholeMonth ? month : periodSlug}`,
+            subtitle: [wholeMonth ? `Month: ${monthName(month)}` : rangeLabel],
             columns: [
               { key: "sn", label: "S/N" },
               { key: "material", label: "Material" },
-              { key: "opening", label: "Opening" },
-              { key: "qty_in", label: "Total Qty In" },
-              { key: "qty_used", label: "Total Processed (Used)" },
-              { key: "damages", label: "Total Damages" },
-              { key: "balance", label: "Closing Balance" },
+              { key: "unit", label: "Unit" },
+              { key: "qty_used", label: "Total Processed" },
             ],
             rows: totals.map((s, i) => ({
               sn: i + 1,
-              material: `${s.material}${s.unit ? ` (${s.unit})` : ""}`,
-              opening: num(s.opening),
-              qty_in: num(s.qty_in),
+              material: s.material,
+              unit: s.unit ?? "",
               qty_used: num(s.qty_used),
-              damages: num(s.damages),
-              balance: num(s.balance),
             })),
           },
           action,
         )
-      : letterheadReportPdf(
-          {
-            department: "Production Department",
-            title: material === "all" ? "All Process Material" : `Process Material — ${material}`,
-            settings: settings.data,
-            filename: `process-material-${periodSlug}`,
-            subtitle: [rangeLabel],
-            columns: [
-              { key: "sn", label: "S/N" },
-              ...(oneDay ? [] : [{ key: "day", label: "Date" }]),
-              { key: "material", label: "Material" },
-              { key: "opening", label: "Opening" },
-              { key: "qty_in", label: "Qty In" },
-              { key: "total", label: "Total" },
-              { key: "qty_used", label: "Qty Used" },
-              { key: "damages", label: "Damages" },
-              { key: "balance", label: "Balance" },
-              { key: "at", label: "Date/Time" },
-            ],
-            rows: shown.map((r, i) => ({
-              sn: i + 1,
-              day: r.report_date,
-              material: r.material_name,
-              opening: num(Number(r.opening)),
-              qty_in: num(Number(r.qty_in)),
-              total: num(Number(r.total)),
-              qty_used: num(Number(r.qty_used)),
-              damages: num(Number(r.damages)),
-              balance: num(Number(r.balance)),
-              at: new Date(r.created_at).toLocaleString(),
-            })),
-          },
-          action,
-        );
+      : isTotal
+        ? letterheadReportPdf(
+            {
+              department: "Production Department",
+              title:
+                material === "all"
+                  ? "Process Material — Period Total"
+                  : `Process Material — ${material}`,
+              settings: settings.data,
+              filename: `process-material-total-${periodSlug}`,
+              subtitle: [rangeLabel],
+              columns: [
+                { key: "sn", label: "S/N" },
+                { key: "material", label: "Material" },
+                { key: "opening", label: "Opening" },
+                { key: "qty_in", label: "Total Qty In" },
+                { key: "qty_used", label: "Total Processed (Used)" },
+                { key: "damages", label: "Total Damages" },
+                { key: "balance", label: "Closing Balance" },
+              ],
+              rows: totals.map((s, i) => ({
+                sn: i + 1,
+                material: `${s.material}${s.unit ? ` (${s.unit})` : ""}`,
+                opening: num(s.opening),
+                qty_in: num(s.qty_in),
+                qty_used: num(s.qty_used),
+                damages: num(s.damages),
+                balance: num(s.balance),
+              })),
+            },
+            action,
+          )
+        : letterheadReportPdf(
+            {
+              department: "Production Department",
+              title: material === "all" ? "All Process Material" : `Process Material — ${material}`,
+              settings: settings.data,
+              filename: `process-material-${periodSlug}`,
+              subtitle: [rangeLabel],
+              columns: [
+                { key: "sn", label: "S/N" },
+                ...(oneDay ? [] : [{ key: "day", label: "Date" }]),
+                { key: "material", label: "Material" },
+                { key: "opening", label: "Opening" },
+                { key: "qty_in", label: "Qty In" },
+                { key: "total", label: "Total" },
+                { key: "qty_used", label: "Qty Used" },
+                { key: "damages", label: "Damages" },
+                { key: "balance", label: "Balance" },
+                { key: "at", label: "Date/Time" },
+              ],
+              rows: shown.map((r, i) => ({
+                sn: i + 1,
+                day: r.report_date,
+                material: r.material_name,
+                opening: num(Number(r.opening)),
+                qty_in: num(Number(r.qty_in)),
+                total: num(Number(r.total)),
+                qty_used: num(Number(r.qty_used)),
+                damages: num(Number(r.damages)),
+                balance: num(Number(r.balance)),
+                at: new Date(r.created_at).toLocaleString(),
+              })),
+            },
+            action,
+          );
 
   return (
     <div className="space-y-4">
@@ -304,16 +363,32 @@ export function ProductionMaterialsReport({ factoryId }: { factoryId: string }) 
             </Button>
             <div>
               <Label className="text-xs">Report</Label>
-              <Select value={view} onValueChange={(v) => setView(v as "days" | "total")}>
+              <Select
+                value={view}
+                onValueChange={(v) => changeView(v as "days" | "total" | "monthly")}
+              >
                 <SelectTrigger className="h-9 w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="days">Day by day</SelectItem>
                   <SelectItem value="total">Period total</SelectItem>
+                  <SelectItem value="monthly">Monthly report</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            {isMonthly && (
+              <div>
+                <Label className="text-xs">Month</Label>
+                <Input
+                  type="month"
+                  value={wholeMonth ? month : ""}
+                  max={localDay().slice(0, 7)}
+                  onChange={(e) => pickMonth(e.target.value)}
+                  className="h-9 w-44"
+                />
+              </div>
+            )}
             <div>
               <Label className="text-xs">Material</Label>
               <Select value={material} onValueChange={setMaterial}>
@@ -386,7 +461,45 @@ export function ProductionMaterialsReport({ factoryId }: { factoryId: string }) 
               </div>
             </div>
           </div>
-          {isTotal ? (
+          {isMonthly ? (
+            <div className="overflow-x-auto">
+              <p className="mb-2 text-xs text-muted-foreground">
+                {wholeMonth ? monthName(month) : rangeLabel}. Total processed of each material,
+                damaged ones included. Pick a month, or any period with From and To.
+              </p>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>S/N</TableHead>
+                    <TableHead>Material</TableHead>
+                    <TableHead>Unit</TableHead>
+                    <TableHead className="text-right">Total Processed</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {totals.map((s, i) => (
+                    <TableRow key={s.material}>
+                      <TableCell>{i + 1}</TableCell>
+                      <TableCell className="font-medium">{s.material}</TableCell>
+                      <TableCell>{s.unit}</TableCell>
+                      <TableCell className="text-right font-semibold">{num(s.qty_used)}</TableCell>
+                    </TableRow>
+                  ))}
+                  {totals.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                        {rows.isLoading
+                          ? "Loading…"
+                          : rows.isError
+                            ? (rows.error as Error).message
+                            : "No process material in this period."}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          ) : isTotal ? (
             <div className="overflow-x-auto">
               <p className="mb-2 text-xs text-muted-foreground">
                 {rangeLabel}. One line per material for the whole period: Opening is the first
