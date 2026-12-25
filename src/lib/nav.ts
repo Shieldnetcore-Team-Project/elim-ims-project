@@ -86,8 +86,6 @@ export const nav: { section: string; items: NavItem[] }[] = [
   {
     section: "Operations",
     items: [
-      // Online bookings from the public website.
-      { title: "Sales Manager", url: "/sales-manager", icon: ShoppingBag, module: "web-orders" },
       {
         title: "Retail",
         // POS first and the default (2026-11-02); All activity next.
@@ -266,6 +264,8 @@ export const nav: { section: string; items: NavItem[] }[] = [
     items: [
       { title: "Finance Overview", url: "/finance", icon: Landmark, module: "finance" },
       { title: "Account/Finance", url: "/accountant", icon: BookOpenCheck, module: "finance" },
+      // Online bookings from the public website.
+      { title: "Sales Manager", url: "/sales-manager", icon: ShoppingBag, module: "web-orders" },
       {
         title: "Delivery Vouchers",
         url: "/delivery-vouchers",
