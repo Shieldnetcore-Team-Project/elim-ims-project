@@ -25,7 +25,6 @@ import { Route as AppCostingRouteImport } from './routes/_app.costing'
 import { Route as AppCreditSalesRouteImport } from './routes/_app.credit-sales'
 import { Route as AppCustomersRouteImport } from './routes/_app.customers'
 import { Route as AppDashboardRouteImport } from './routes/_app.dashboard'
-import { Route as AppDeliveryVouchersRouteImport } from './routes/_app.delivery-vouchers'
 import { Route as AppDistributionRouteImport } from './routes/_app.distribution'
 import { Route as AppDistributorAccountsRouteImport } from './routes/_app.distributor-accounts'
 import { Route as AppEmployeesRouteImport } from './routes/_app.employees'
@@ -150,11 +149,6 @@ const AppCustomersRoute = AppCustomersRouteImport.update({
 const AppDashboardRoute = AppDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppDeliveryVouchersRoute = AppDeliveryVouchersRouteImport.update({
-  id: '/delivery-vouchers',
-  path: '/delivery-vouchers',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDistributionRoute = AppDistributionRouteImport.update({
@@ -409,7 +403,6 @@ export interface FileRoutesByFullPath {
   '/credit-sales': typeof AppCreditSalesRoute
   '/customers': typeof AppCustomersRoute
   '/dashboard': typeof AppDashboardRoute
-  '/delivery-vouchers': typeof AppDeliveryVouchersRoute
   '/distribution': typeof AppDistributionRoute
   '/distributor-accounts': typeof AppDistributorAccountsRoute
   '/employees': typeof AppEmployeesRoute
@@ -472,7 +465,6 @@ export interface FileRoutesByTo {
   '/credit-sales': typeof AppCreditSalesRoute
   '/customers': typeof AppCustomersRoute
   '/dashboard': typeof AppDashboardRoute
-  '/delivery-vouchers': typeof AppDeliveryVouchersRoute
   '/distribution': typeof AppDistributionRoute
   '/distributor-accounts': typeof AppDistributorAccountsRoute
   '/employees': typeof AppEmployeesRoute
@@ -538,7 +530,6 @@ export interface FileRoutesById {
   '/_app/credit-sales': typeof AppCreditSalesRoute
   '/_app/customers': typeof AppCustomersRoute
   '/_app/dashboard': typeof AppDashboardRoute
-  '/_app/delivery-vouchers': typeof AppDeliveryVouchersRoute
   '/_app/distribution': typeof AppDistributionRoute
   '/_app/distributor-accounts': typeof AppDistributorAccountsRoute
   '/_app/employees': typeof AppEmployeesRoute
@@ -604,7 +595,6 @@ export interface FileRouteTypes {
     | '/credit-sales'
     | '/customers'
     | '/dashboard'
-    | '/delivery-vouchers'
     | '/distribution'
     | '/distributor-accounts'
     | '/employees'
@@ -667,7 +657,6 @@ export interface FileRouteTypes {
     | '/credit-sales'
     | '/customers'
     | '/dashboard'
-    | '/delivery-vouchers'
     | '/distribution'
     | '/distributor-accounts'
     | '/employees'
@@ -732,7 +721,6 @@ export interface FileRouteTypes {
     | '/_app/credit-sales'
     | '/_app/customers'
     | '/_app/dashboard'
-    | '/_app/delivery-vouchers'
     | '/_app/distribution'
     | '/_app/distributor-accounts'
     | '/_app/employees'
@@ -899,13 +887,6 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof AppDashboardRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/delivery-vouchers': {
-      id: '/_app/delivery-vouchers'
-      path: '/delivery-vouchers'
-      fullPath: '/delivery-vouchers'
-      preLoaderRoute: typeof AppDeliveryVouchersRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/distribution': {
@@ -1263,7 +1244,6 @@ interface AppRouteChildren {
   AppCreditSalesRoute: typeof AppCreditSalesRoute
   AppCustomersRoute: typeof AppCustomersRoute
   AppDashboardRoute: typeof AppDashboardRoute
-  AppDeliveryVouchersRoute: typeof AppDeliveryVouchersRoute
   AppDistributionRoute: typeof AppDistributionRoute
   AppDistributorAccountsRoute: typeof AppDistributorAccountsRoute
   AppEmployeesRoute: typeof AppEmployeesRoute
@@ -1323,7 +1303,6 @@ const AppRouteChildren: AppRouteChildren = {
   AppCreditSalesRoute: AppCreditSalesRoute,
   AppCustomersRoute: AppCustomersRoute,
   AppDashboardRoute: AppDashboardRoute,
-  AppDeliveryVouchersRoute: AppDeliveryVouchersRoute,
   AppDistributionRoute: AppDistributionRoute,
   AppDistributorAccountsRoute: AppDistributorAccountsRoute,
   AppEmployeesRoute: AppEmployeesRoute,

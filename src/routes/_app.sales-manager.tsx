@@ -47,6 +47,12 @@ const VIEWS: { id: string; label: string; match: (o: WebOrder) => boolean }[] = 
     match: (o) => o.status === "ACCEPTED" && o.payment_status !== "SUBMITTED",
   },
   { id: "supply", label: "To prepare", match: (o) => o.status === "PROCESSING" },
+  {
+    id: "delivery",
+    label: "Out for delivery",
+    match: (o) => o.status === "READY_FOR_DISPATCH" || o.status === "DISPATCHED",
+  },
+  { id: "done", label: "Delivered", match: (o) => o.status === "DELIVERED" },
   { id: "all", label: "All orders", match: () => true },
 ];
 
@@ -64,7 +70,8 @@ function SalesManagerPage() {
       <div>
         <h1 className="text-2xl font-semibold">Sales Manager</h1>
         <p className="text-sm text-muted-foreground">
-          Online bookings from the website: confirm, check payment, prepare for supply.
+          Online bookings from the website: confirm, check payment, prepare, print the
+          driver's voucher and mark delivered.
         </p>
       </div>
 

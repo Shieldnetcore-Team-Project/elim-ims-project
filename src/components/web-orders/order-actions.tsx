@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { OrderSummary } from "@/components/web-orders/order-summary";
+import { VoucherPanel } from "@/components/web-orders/voucher-panel";
 import { usePermissions } from "@/lib/permissions";
 import { db, STATUS_LABEL, useWebAction, type WebOrder } from "@/lib/web-orders";
 import { money } from "@/lib/format";
@@ -12,11 +13,11 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Label } from "@/components/ui/label";
 
 // Confirm / reject a booking, look at its receipts, approve the payment.
-// Used on Delivery Vouchers (Kubwa) and on Sales Manager.
+// Used on Sales Manager.
 export function OrderActions({ order }: { order: WebOrder }) {
   const act = useWebAction();
   const perms = usePermissions();
-  // Accounts (Delivery Vouchers) holds the same rights under web-vouchers.
+  // Accounts holds the same rights under web-vouchers.
   const can = (m: "web-orders", a: "confirm" | "approve" | "edit") =>
     perms.can(m, a) || perms.can("web-vouchers", a);
   const [amount, setAmount] = useState<number>(Number(order.total_amount));
@@ -41,9 +42,10 @@ export function OrderActions({ order }: { order: WebOrder }) {
 
       {order.payment_status === "APPROVED" && (
         <p className="text-sm font-medium">
-          Payment confirmed: {money(order.amount_paid ?? 0)}. Accounting can now print the voucher.
+          Payment confirmed: {money(order.amount_paid ?? 0)}.
         </p>
       )}
+      {order.payment_status === "APPROVED" && <VoucherPanel order={order} />}
       {order.rejection_reason && <p className="text-sm">Rejected: {order.rejection_reason}</p>}
 
       {order.status === "NEW" && can("web-orders", "confirm") && (
@@ -69,7 +71,7 @@ export function OrderActions({ order }: { order: WebOrder }) {
                 run(
                   "web_review_payment",
                   { p_id, p_approve: true, p_amount: amount, p_note: null },
-                  "Payment approved and sent to Accounting",
+                  "Payment approved",
                 )
               }
             >

@@ -19,7 +19,6 @@ import {
   Settings,
   BookOpenCheck,
   ShoppingBag,
-  Ticket,
 } from "lucide-react";
 import { type ModuleKey } from "@/lib/permissions";
 
@@ -266,12 +265,6 @@ export const nav: { section: string; items: NavItem[] }[] = [
       { title: "Account/Finance", url: "/accountant", icon: BookOpenCheck, module: "finance" },
       // Online bookings from the public website.
       { title: "Sales Manager", url: "/sales-manager", icon: ShoppingBag, module: "web-orders" },
-      {
-        title: "Delivery Vouchers",
-        url: "/delivery-vouchers",
-        icon: Ticket,
-        module: "web-vouchers",
-      },
       {
         // Money owed by and collected from marketers, the retail outlet and
         // distributors (credit customers): Accounting's, not the Warehouse's.
