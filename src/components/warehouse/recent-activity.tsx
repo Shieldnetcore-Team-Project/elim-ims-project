@@ -37,34 +37,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-// All transactions (user, 2026-11-02; was "Recent activity"): everything that
-// moved through the Warehouse, newest first (warehouse_transactions) -- one
-// row per marketer, the Retail Shop and each Distributor/Office Delivery
-// customer, standing on their latest activity; clicking it opens their
-// window (WarehousePartyDialog) to see all of it and return products or empty
-// jugs. Production releases and walk-in sales stay one row each. Goods only.
-type Row = Activity & { count?: number };
-function groupByParty(list: Activity[]): Row[] {
-  const out: Row[] = [];
-  const at = new Map<string, number>();
-  for (const a of list) {
-    const key =
-      a.party_id &&
-      (a.party_type === "marketer" || a.party_type === "retail" || a.party_type === "distributor")
-        ? a.party_id
-        : null;
-    if (!key) {
-      out.push(a);
-      continue;
-    }
-    const i = at.get(key);
-    if (i === undefined) {
-      at.set(key, out.length);
-      out.push({ ...a, count: 1 });
-    } else out[i].count = (out[i].count ?? 1) + 1;
-  }
-  return out;
-}
+// All Warehouse transactions, newest first. Each supply, return and receipt
+// has its own row; clicking a party opens their complete account history.
 
 export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
   useRealtimeInvalidate(
@@ -84,7 +58,7 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
     queryFn: async () => {
       const { data, error } = await supabase.rpc(
         "warehouse_transactions" as never,
-        { p_factory: factoryId, p_limit: 1000 } as never,
+        { p_factory: factoryId, p_limit: 2000 } as never,
       );
       if (error) throw error;
       return (data ?? []) as unknown as Activity[];
@@ -95,13 +69,10 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
   const term = q.trim().toLowerCase();
   // Only the products this Warehouse officer handles (2026-11-02).
   const mine = useMyProductMatcher();
-  const rows = groupByParty(
-    scopeToMyProducts(activity.data ?? [], mine).filter(
-      (a) =>
-        !term ||
-        [a.party, a.reference, a.items].some((f) => (f ?? "").toLowerCase().includes(term)),
-    ),
-  ).slice(0, 200);
+  const rows = scopeToMyProducts(activity.data ?? [], mine).filter(
+    (a) =>
+      !term || [a.party, a.reference, a.items].some((f) => (f ?? "").toLowerCase().includes(term)),
+  );
   const partyOf = (a: Activity): Party | null =>
     a.party_id &&
     (a.party_type === "marketer" || a.party_type === "retail" || a.party_type === "distributor")
@@ -130,9 +101,8 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
         <div>
           <CardTitle>All transactions</CardTitle>
           <p className="text-sm text-muted-foreground">
-            One row per marketer, the Retail Shop and each Distributor/Office Delivery customer, on
-            their latest activity. Click a name to see everything with them and to return products
-            or empty jugs.
+            Every supply, return and receipt is listed separately. Click a party name to see their
+            full history and return products or empty jugs.
           </p>
         </div>
         <Input
@@ -159,7 +129,7 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
             {rows.map((a) => {
               const k = KIND[a.kind] ?? { label: a.kind, variant: "outline" as const };
               return (
-                <TableRow key={`${a.kind}-${a.reference}`}>
+                <TableRow key={`${a.kind}-${a.reference}-${a.at}-${a.party_id ?? ""}`}>
                   <TableCell className="whitespace-nowrap text-xs">
                     {new Date(a.at).toLocaleString()}
                   </TableCell>
@@ -178,11 +148,6 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
                       </button>
                     ) : (
                       (a.party ?? "—")
-                    )}
-                    {(a.count ?? 1) > 1 && (
-                      <div className="text-xs font-normal text-muted-foreground">
-                        Latest of {a.count} — click to see all
-                      </div>
                     )}
                   </TableCell>
                   <TableCell className="text-xs">{a.items ?? "—"}</TableCell>
@@ -236,7 +201,7 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
                   {activity.isLoading
                     ? "Loading…"
                     : activity.isError
-                      ? "Transactions aren't available yet."
+                      ? `Couldn't load transactions: ${(activity.error as Error).message}`
                       : "Nothing yet. Received releases and postings will show here."}
                 </TableCell>
               </TableRow>
