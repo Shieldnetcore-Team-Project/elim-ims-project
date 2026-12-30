@@ -55,10 +55,12 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
   );
   const activity = useQuery({
     queryKey: ["warehouse-transactions", factoryId],
+    staleTime: 60_000,
+    retry: false,
     queryFn: async () => {
       const { data, error } = await supabase.rpc(
         "warehouse_transactions" as never,
-        { p_factory: factoryId, p_limit: 2000 } as never,
+        { p_factory: factoryId, p_limit: 200 } as never,
       );
       if (error) throw error;
       return (data ?? []) as unknown as Activity[];
@@ -101,8 +103,8 @@ export function WarehouseRecentActivity({ factoryId }: { factoryId: string }) {
         <div>
           <CardTitle>All transactions</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Every supply, return and receipt is listed separately. Click a party name to see their
-            full history and return products or empty jugs.
+            Every supply, return and receipt is listed separately. Showing the latest 200; click a
+            party name to see their full history and return products or empty jugs.
           </p>
         </div>
         <Input
