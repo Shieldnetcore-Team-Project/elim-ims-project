@@ -1,4 +1,4 @@
-// Lugbe's monthly maintenance report, worked out from what Maintenance
+// The factory's monthly maintenance report, worked out from what Maintenance
 // records, in the sheet's own layout (user, 2026-12-06, with the November
 // 2026 report): A diesel, B petrol (a money deposit at the station), C
 // engine oil, D approved expenses by section, E maintenance per vehicle /
@@ -103,6 +103,41 @@ export const AREA_LABEL = Object.fromEntries(AREAS.map((a) => [a.key, a.label]))
   string
 >;
 
+// The sections above are Lugbe's. Kubwa keeps the same keys (they are what is
+// saved) with its own generator names and no named officers (user, 2027-01-01).
+const KUBWA_NAMES: Record<string, { label: string; summary: string }> = {
+  gen_600kva: { label: "Generator 1", summary: "GENERATOR 1" },
+  gen_55kva: { label: "Generator 2", summary: "GENERATOR 2" },
+};
+const CODING = ["ROTWELL CODER", "BIZACODE CODER"];
+
+export function siteFor(factoryCode: string | null | undefined) {
+  const kubwa = factoryCode === "kubwa";
+  const areas: { key: string; label: string; summary: string; officer: string }[] = AREAS.map(
+    (a) => (kubwa ? { ...a, ...KUBWA_NAMES[a.key], officer: "" } : a),
+  );
+  const gens = kubwa
+    ? [
+        { key: "gen_600kva", group: "GENERATOR 1", match: /GEN(ERATOR)?1/ },
+        { key: "gen_55kva", group: "GENERATOR 2", match: /GEN(ERATOR)?2/ },
+      ]
+    : [
+        { key: "gen_600kva", group: "600 KVA GEN", match: /600KVA/ },
+        { key: "gen_55kva", group: "55KVA GEN", match: /55KVA/ },
+      ];
+  return {
+    areas,
+    areaLabel: Object.fromEntries(areas.map((a) => [a.key, a.label])) as Record<string, string>,
+    gens,
+    officer: kubwa ? "" : "M.O",
+    // Suggestions for "what it was for" when it is not a vehicle.
+    assets: kubwa
+      ? ["GENERATOR 1", "GENERATOR 2", "COMPRESSOR", "TOP UP", ...CODING, "FACTORY"]
+      : ["600KVA GEN", "55KVA GEN", "650KVA OLD GEN", "COMPRESSOR", "TOP UP", ...CODING, "FACTORY"],
+  };
+}
+export type Site = ReturnType<typeof siteFor>;
+
 export const monthRange = (month: string) => {
   const [y, m] = month.split("-").map(Number);
   const last = new Date(y, m, 0).getDate();
@@ -119,10 +154,10 @@ export const areaOf = (e: Entry): string =>
   e.area ?? (e.line_kind === "electricity" ? "power" : e.vehicle_id ? "vehicles" : "general");
 const isExpense = (e: Entry) => EXPENSE_KINDS.includes(e.line_kind ?? "");
 // generator / other a fuel or oil line was for
-const assetGroup = (name: string | null) => {
+const groupOf = (site: Site, name: string | null) => {
   const n = (name ?? "").toUpperCase().replace(/\s+/g, "");
-  if (/600KVA/.test(n)) return "600 KVA GEN";
-  if (/55KVA/.test(n)) return "55KVA GEN";
+  const gen = site.gens.find((g) => g.match.test(n));
+  if (gen) return gen.group;
   if (/COMPRESSOR|COMPR/.test(n)) return "COMPRESSOR";
   return (name ?? "—").toUpperCase();
 };
@@ -178,8 +213,11 @@ export function buildReport(input: {
   entries: Entry[];
   petrol: PetrolLedger | undefined;
   vehicles: ReportVehicle[];
+  factoryCode?: string | null;
 }) {
   const { items, moves, entries, vehicles } = input;
+  const site = siteFor(input.factoryCode);
+  const assetGroup = (name: string | null) => groupOf(site, name);
   const { from, to } = monthRange(input.month);
   const byItem = new Map(items.map((i) => [i.id, i]));
   const byMove = new Map(entries.filter((e) => e.movement_id).map((e) => [e.movement_id!, e]));
@@ -362,7 +400,7 @@ export function buildReport(input: {
     approved: e.approved_by_text ?? "",
     paid: e.paid_by_text ?? "",
   });
-  const sections = AREAS.map((a) => {
+  const sections = site.areas.map((a) => {
     const own = expenses.filter((e) => areaOf(e) === a.key);
     const lines: DLine[] = [];
     if (a.key === "vehicles") {
@@ -372,8 +410,7 @@ export function buildReport(input: {
           description: `${(e.description ?? "").toUpperCase()}${e.vehicles?.plate_number ? ` — ${e.vehicles.plate_number}` : ""}`,
         });
     } else lines.push(...own.map(line));
-    const group =
-      a.key === "gen_600kva" ? "600 KVA GEN" : a.key === "gen_55kva" ? "55KVA GEN" : null;
+    const group = site.gens.find((g) => g.key === a.key)?.group;
     if (group) {
       const d = sum(dieselUsesFor(group));
       const o = sum(oilFor(group));
@@ -459,14 +496,13 @@ export function buildReport(input: {
       remarks: "",
     });
   const oilGroups = new Set(oilOnAssets.map((e) => assetGroup(e.asset_name)));
-  for (const g of ["55KVA GEN", "600 KVA GEN"]) {
-    const key = g === "55KVA GEN" ? "gen_55kva" : "gen_600kva";
+  for (const { group: g, key } of [...site.gens].reverse()) {
     const own = sum(expenses.filter((e) => areaOf(e) === key));
     const fuel = sum(dieselUsesFor(g));
     const oil = sum(oilFor(g));
     summary.push({
       label: g,
-      person: "M.O",
+      person: site.officer,
       fuel,
       oil,
       repairs: own,
@@ -478,9 +514,19 @@ export function buildReport(input: {
   // other generators / machines with oil (650KVA OLD GEN ...)
   for (const g of [...oilGroups].filter((x) => x !== "COMPRESSOR")) {
     const oil = sum(oilFor(g));
-    summary.push({ label: g, person: "M.O", fuel: 0, oil, repairs: 0, total: oil, remarks: "" });
+    summary.push({
+      label: g,
+      person: site.officer,
+      fuel: 0,
+      oil,
+      repairs: 0,
+      total: oil,
+      remarks: "",
+    });
   }
-  for (const a of AREAS.filter((x) => !["vehicles", "gen_600kva", "gen_55kva"].includes(x.key))) {
+  for (const a of site.areas.filter(
+    (x) => !["vehicles", "gen_600kva", "gen_55kva"].includes(x.key),
+  )) {
     const sec = sections.find((s) => s.area.key === a.key)!;
     const oil = a.key === "compressor" ? sum(oilFor("COMPRESSOR")) : 0;
     summary.push({

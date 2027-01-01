@@ -1,6 +1,6 @@
-// Lugbe Maintenance keeps the factory's monthly maintenance sheet (user,
-// 2026-12-06): diesel / petrol / engine oil / coding solvent drawn from the
-// Lugbe Store (a use comes off the Store at once, a purchase comes in),
+// Maintenance keeps the factory's monthly maintenance sheet (user,
+// 2026-12-06 Lugbe, 2027-01-01 Kubwa): diesel / petrol / engine oil / coding
+// solvent drawn from the factory's Store (a use comes off the Store at once, a purchase comes in),
 // electricity, approved purchases, repairs & services, and the month's sheet
 // (sections A-G) printed on the letterhead.
 // Server: supabase/migrations/20261206110000_lugbe_maintenance_fuel_sheet.sql.
@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Fuel, Pencil, Plus, Printer, Trash2, PackagePlus } from "lucide-react";
 import { money, num } from "@/lib/format";
 import { localDay } from "@/lib/production-shift";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,13 +41,12 @@ import {
 } from "@/components/ui/dialog";
 import { db } from "./shared";
 import {
-  AREAS,
-  AREA_LABEL,
   areaOf,
   dayOf,
   ddmmyyyy,
   monthLabel,
   monthRange,
+  siteFor,
   type Entry,
   type PetrolLedger,
   type StockItem,
@@ -56,17 +56,6 @@ import {
 export type SheetVehicle = { id: string; plate_number: string; driver_name?: string | null };
 
 const KIND_LABEL: Record<string, string> = { fuel: "Fuel", oil: "Engine oil", solvent: "Solvent" };
-// Suggestions for "what it was for" when it is not a vehicle (the sheet's rows).
-const ASSETS = [
-  "600KVA GEN",
-  "55KVA GEN",
-  "650KVA OLD GEN",
-  "COMPRESSOR",
-  "TOP UP",
-  "ROTWELL CODER",
-  "BIZACODE CODER",
-  "FACTORY",
-];
 
 const forOf = (e: Entry) => e.vehicles?.plate_number ?? e.asset_name ?? "—";
 
@@ -162,6 +151,7 @@ function ForPicker({
   asset: string;
   onChange: (vehicleId: string, asset: string) => void;
 }) {
+  const { assets } = siteFor(useActiveFactoryCode());
   const OTHER = "__asset__";
   const sel = vehicleId || (asset ? OTHER : "");
   return (
@@ -170,7 +160,7 @@ function ForPicker({
         <Label>Vehicle / generator</Label>
         <Select
           value={sel}
-          onValueChange={(v) => (v === OTHER ? onChange("", asset || ASSETS[0]) : onChange(v, ""))}
+          onValueChange={(v) => (v === OTHER ? onChange("", asset || assets[0]) : onChange(v, ""))}
         >
           <SelectTrigger>
             <SelectValue placeholder="Pick…" />
@@ -192,10 +182,10 @@ function ForPicker({
             list="maintenance-assets"
             value={asset}
             onChange={(e) => onChange("", e.target.value)}
-            placeholder="600KVA GEN"
+            placeholder={assets[0]}
           />
           <datalist id="maintenance-assets">
-            {ASSETS.map((a) => (
+            {assets.map((a) => (
               <option key={a} value={a} />
             ))}
           </datalist>
@@ -1286,6 +1276,7 @@ export function BillsRepairsTab({
   const { from, to } = monthRange(month);
   const entries = useMonthEntries(factoryId, from, to);
   const invalidate = useInvalidate();
+  const { areas, areaLabel } = siteFor(useActiveFactoryCode());
   const rows = (entries.data ?? []).filter((e) =>
     ["purchase", "repair", "electricity"].includes(e.line_kind ?? ""),
   );
@@ -1383,7 +1374,7 @@ export function BillsRepairsTab({
                   <TableCell>{ddmmyyyy(e.expense_date)}</TableCell>
                   <TableCell>{ENTRY_LABEL[e.line_kind as EntryKind]}</TableCell>
                   <TableCell className="max-w-72">{e.description}</TableCell>
-                  <TableCell className="whitespace-nowrap">{AREA_LABEL[areaOf(e)]}</TableCell>
+                  <TableCell className="whitespace-nowrap">{areaLabel[areaOf(e)]}</TableCell>
                   <TableCell>{e.vehicles?.plate_number ?? e.asset_name ?? "—"}</TableCell>
                   <TableCell className="text-right">{money(Number(e.amount))}</TableCell>
                   <TableCell>{e.approved_by_text ?? "—"}</TableCell>
@@ -1514,11 +1505,13 @@ export function BillsRepairsTab({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {AREAS.filter((a) => a.key !== "power").map((a) => (
-                          <SelectItem key={a.key} value={a.key}>
-                            {a.label}
-                          </SelectItem>
-                        ))}
+                        {areas
+                          .filter((a) => a.key !== "power")
+                          .map((a) => (
+                            <SelectItem key={a.key} value={a.key}>
+                              {a.label}
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
                   </div>

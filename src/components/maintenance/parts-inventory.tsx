@@ -92,13 +92,10 @@ export function PartsInventoryTab({
   factoryId,
   write,
   canAdjust,
-  sheetView = false,
 }: {
   factoryId: string | null | undefined;
   write: boolean;
   canAdjust: boolean;
-  /** Lugbe: the spare parts sheet columns (S/N … Closing stock) by day or month */
-  sheetView?: boolean;
 }) {
   const qc = useQueryClient();
   const [q, setQ] = useSearchQuery();
@@ -344,88 +341,15 @@ export function PartsInventoryTab({
         )}
       </div>
 
-      {sheetView ? (
-        <PartsSheetTable
-          factoryId={factoryId}
-          parts={visibleParts}
-          canLoad={write}
-          search={<SearchBox value={q} onChange={setQ} />}
-          pendingOut={pendingOut}
-          isLow={isLowStock}
-          renderActions={renderActions}
-        />
-      ) : (
-        <Card className="rounded-2xl">
-          <CardContent className="overflow-x-auto pt-6">
-            <SearchBox value={q} onChange={setQ} className="mb-3" />
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Part / item</TableHead>
-                  <TableHead>Part #</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Location</TableHead>
-                  <TableHead className="text-right">On hand</TableHead>
-                  <TableHead className="text-right">Reorder at</TableHead>
-                  <TableHead className="text-right">Last cost</TableHead>
-                  <TableHead className="text-right">Stock value</TableHead>
-                  <TableHead></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleParts.map((p) => (
-                  <TableRow key={p.id} className={p.is_active ? undefined : "opacity-60"}>
-                    <TableCell className="font-medium">
-                      {p.name}
-                      {!p.is_active && (
-                        <Badge variant="outline" className="ml-2">
-                          Inactive
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>{p.part_number ?? "—"}</TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      {PART_CATEGORY_LABELS[p.category] ?? p.category}
-                    </TableCell>
-                    <TableCell>{p.location ?? "—"}</TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
-                      {isLowStock(p) ? (
-                        <Badge variant="destructive">
-                          {num(Number(p.quantity_on_hand))} {p.unit}
-                        </Badge>
-                      ) : (
-                        `${num(Number(p.quantity_on_hand))} ${p.unit}`
-                      )}
-                      {pendingOut.has(p.id) && (
-                        <div className="text-xs text-muted-foreground">
-                          {num(pendingOut.get(p.id))} awaiting approval
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {Number(p.reorder_level) > 0 ? num(Number(p.reorder_level)) : "—"}
-                    </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
-                      {p.last_unit_cost != null ? money(Number(p.last_unit_cost)) : "—"}
-                    </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
-                      {money(Number(p.quantity_on_hand) * Number(p.last_unit_cost ?? 0))}
-                    </TableCell>
-                    <TableCell>{renderActions(p)}</TableCell>
-                  </TableRow>
-                ))}
-                {visibleParts.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
-                      {parts.isError ? "Couldn't load parts." : "No parts on file."}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
+      <PartsSheetTable
+        factoryId={factoryId}
+        parts={visibleParts}
+        canLoad={write}
+        search={<SearchBox value={q} onChange={setQ} />}
+        pendingOut={pendingOut}
+        isLow={isLowStock}
+        renderActions={renderActions}
+      />
 
       {/* ---------- add / edit part ---------- */}
       <Dialog

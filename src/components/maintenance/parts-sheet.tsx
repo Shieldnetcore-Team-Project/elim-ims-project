@@ -1,4 +1,4 @@
-// Lugbe Maintenance › Parts Inventory in the factory's spare parts sheet
+// Maintenance › Parts Inventory in the factory's spare parts sheet
 // columns (user, 2026-12-06): S/N, Description, Opening stock, New stock,
 // Total stock, Qty out, Received by, Closing stock -- for a day or a month,
 // from the parts ledger, so every row tallies. Opening = stock at the start

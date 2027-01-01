@@ -65,7 +65,6 @@ import { VehicleExpensesTab } from "@/components/maintenance/vehicle-expenses";
 import { BillsRepairsTab, FuelOilTab } from "@/components/maintenance/fuel-sheet";
 import { ReportsTab } from "@/components/maintenance/reports-tab";
 import { VehicleProfileDialog } from "@/components/maintenance/vehicle-profile";
-import { useActiveFactoryCode } from "@/lib/factory-store";
 import {
   PrintRequisitionButton,
   RequisitionItemsEditor,
@@ -263,8 +262,6 @@ function MaintenancePage() {
   const factory = useFactoryId();
   const factoryId = factory.data;
   const write = canWrite("logistics");
-  // Lugbe keeps the monthly maintenance sheet (user, 2026-12-06).
-  const isLugbe = useActiveFactoryCode() === "lugbe";
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [requestOpen, setRequestOpen] = useState(false);
@@ -665,25 +662,16 @@ function MaintenancePage() {
           <TabsTrigger value="vehicle-expenses">
             <Fuel className="mr-1.5 h-4 w-4" /> Vehicle Expenses
           </TabsTrigger>
-          {isLugbe && (
-            <>
-              <TabsTrigger value="bills-repairs">
-                <Wrench className="mr-1.5 h-4 w-4" /> Bills & Repairs
-              </TabsTrigger>
-              <TabsTrigger value="reports">
-                <Printer className="mr-1.5 h-4 w-4" /> Reports
-              </TabsTrigger>
-            </>
-          )}
+          <TabsTrigger value="bills-repairs">
+            <Wrench className="mr-1.5 h-4 w-4" /> Bills & Repairs
+          </TabsTrigger>
+          <TabsTrigger value="reports">
+            <Printer className="mr-1.5 h-4 w-4" /> Reports
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="parts" className="space-y-4 pt-4">
-          <PartsInventoryTab
-            factoryId={factoryId}
-            write={write}
-            canAdjust={canEdit("logistics")}
-            sheetView={isLugbe}
-          />
+          <PartsInventoryTab factoryId={factoryId} write={write} canAdjust={canEdit("logistics")} />
         </TabsContent>
 
         <TabsContent value="log" className="pt-4">
@@ -827,22 +815,18 @@ function MaintenancePage() {
           />
         </TabsContent>
 
-        {isLugbe && (
-          <>
-            <TabsContent value="bills-repairs" className="pt-4">
-              <BillsRepairsTab
-                factoryId={factoryId}
-                vehicles={vehicles.data ?? []}
-                canCreate={write}
-                canEdit={canEdit("logistics")}
-                canDelete={canDelete("logistics")}
-              />
-            </TabsContent>
-            <TabsContent value="reports" className="pt-4">
-              <ReportsTab factoryId={factoryId} vehicles={vehicles.data ?? []} />
-            </TabsContent>
-          </>
-        )}
+        <TabsContent value="bills-repairs" className="pt-4">
+          <BillsRepairsTab
+            factoryId={factoryId}
+            vehicles={vehicles.data ?? []}
+            canCreate={write}
+            canEdit={canEdit("logistics")}
+            canDelete={canDelete("logistics")}
+          />
+        </TabsContent>
+        <TabsContent value="reports" className="pt-4">
+          <ReportsTab factoryId={factoryId} vehicles={vehicles.data ?? []} />
+        </TabsContent>
 
         <TabsContent value="vehicles" className="space-y-4 pt-4">
           {write && (
@@ -963,11 +947,7 @@ function MaintenancePage() {
             factoryId={factoryId}
             vehicle={profileVehicle}
             vehicles={vehicles.data ?? []}
-            loggedOn={
-              isLugbe
-                ? "Fuel is logged on Fuel & Oil; repairs and other expenses on Bills & Repairs (section: Vehicles)."
-                : "Fuel, engine oil, repairs and other expenses are logged on Vehicle Expenses."
-            }
+            loggedOn="Fuel is logged on Fuel & Oil; repairs and other expenses on Bills & Repairs (section: Vehicles) or Vehicle Expenses."
             onClose={() => setProfileVehicle(null)}
           />
         </TabsContent>

@@ -1,4 +1,4 @@
-// Lugbe Maintenance › Reports (user, 2026-12-06): every maintenance report
+// Maintenance › Reports (user, 2026-12-06): every maintenance report
 // printed from one place -- the month's whole maintenance report in the
 // sheet's layout or any one section of it, and the spare parts store report.
 import { useMemo, useState } from "react";
@@ -10,6 +10,7 @@ import { Printer } from "lucide-react";
 import { money, num } from "@/lib/format";
 import { localDay } from "@/lib/production-shift";
 import { useFactorySettings } from "@/lib/use-factory";
+import { useActiveFactoryCode } from "@/lib/factory-store";
 import { useCurrentUserName } from "@/lib/use-current-user";
 import {
   drawLetterhead,
@@ -52,6 +53,7 @@ export function useMonthReport(
   const sheet = useStockSheet(factoryId, from, to);
   const entries = useMonthEntries(factoryId, from, to);
   const petrol = usePetrolLedger(factoryId, from, to);
+  const factoryCode = useActiveFactoryCode();
   const report = useMemo(
     () =>
       buildReport({
@@ -61,8 +63,9 @@ export function useMonthReport(
         entries: entries.data ?? [],
         petrol: petrol.data,
         vehicles,
+        factoryCode,
       }),
-    [month, sheet.data, entries.data, petrol.data, vehicles],
+    [month, sheet.data, entries.data, petrol.data, vehicles, factoryCode],
   );
   return {
     report,
